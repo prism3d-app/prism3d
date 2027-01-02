@@ -1,10 +1,10 @@
 import type { ReadValue } from "@prism3d/shared/runtime";
-import { html, nothing } from "lit";
 import type { PrinterModel } from "../../../fleet-data/printers";
 import type { EditorHost } from "../local";
 import { hostOwner, probe } from "../requests";
-import { answer, banner, button, heading, type Problem } from "../view";
-import { accountStatus, chooseAccount, signIn } from "./account-panels";
+import { answer, type Problem } from "../view";
+import { accountStatus, checking, chooseAccount, prusaPanel, signIn } from "./account-panels";
+import { Submission, submitted } from "./added";
 import {
   type Accounts,
   advertised,
@@ -19,11 +19,12 @@ import {
 } from "./api";
 import { ReadbackError, runPrusa, type Task } from "./jobs";
 import { revisedDiscovery, type Target } from "./results";
-import { added, type Review, reviewPrinters, unsavedReview } from "./review";
+import { type Review, reviewPrinters, unsavedReview } from "./review";
 import { AccountVisit } from "./visit";
 
 type Panel =
   | { kind: "choose" }
+  | Submission
   | { kind: "sign-in"; name: string; account?: Connection }
   | { kind: "manage"; account: Connection; discovery?: Discovery; review?: Review };
 export class PrusaEditor {
@@ -48,15 +49,16 @@ export class PrusaEditor {
     this.visit.refresh();
   }
 
-  private reset = () => {
+  private reset = (reason: "refresh" | "leave") => {
     this.value = this.latest = this.unavailable = this.busy = this.error = undefined;
-    this.panel = { kind: "choose" };
+    if (reason === "leave" || this.panel.kind !== "submitted") this.panel = { kind: "choose" };
     this.host.update();
   };
 
   dispose = () => this.visit.dispose();
   private receive = (value: ReadValue<Accounts>) => {
     this.value = value;
+    if (this.panel.kind === "submitted" && !this.panel.canKeep(value)) this.panel = { kind: "choose" };
     if (value.status === "ready") {
       this.latest = value.data;
       this.consume(value.data);
@@ -93,35 +95,33 @@ export class PrusaEditor {
   private async run(task: Task) {
     const signal = this.visit.signal;
     if (!signal || this.busy) return;
+    const previous = this.panel;
     this.busy = task.action;
     this.error = undefined;
     if (task.action === "printers") this.panel = { kind: "manage", account: task.account };
+    if (task.action === "enroll") this.panel = task.submission;
     this.host.update();
     try {
       await this.perform(task, signal);
+      // A tab refresh cancels reads, not a write already sent. Only update its own receipt.
+      if (task.action === "enroll") task.submission.status = "added";
     } catch (error) {
-      if (!signal.aborted) await this.refused(task, signal, error);
+      await this.refused(task, signal, error, previous);
     } finally {
-      if (!signal.aborted) {
-        this.busy = undefined;
-        this.host.update();
-      }
+      if (!signal.aborted) this.busy = undefined;
+      this.host.update();
     }
   }
 
   private async perform(task: Task, signal: AbortSignal) {
     const { runtime, document } = this.host;
     const result = await runPrusa(runtime, signal, task);
-    if (signal.aborted) return;
+    if (signal.aborted || result.action === "enroll") return;
     if (result.action === "connect") {
       if (result.url) document.defaultView?.location.assign(result.url);
       return;
     }
     if (this.panel.kind !== "manage") return;
-    if (result.action === "enroll") {
-      if (this.panel.review?.kind === "confirm") this.panel.review = added(this.panel.review);
-      return;
-    }
     const { account } = this.panel;
     this.latest = result.accounts;
     const current = advertised(result.accounts, account.id, account.revision);
@@ -137,7 +137,12 @@ export class PrusaEditor {
     } else this.panel.review = { kind: "tested", checks: result.checks };
   }
 
-  private async refused(task: Task, signal: AbortSignal, error: unknown) {
+  private async refused(task: Task, signal: AbortSignal, error: unknown, previous: Panel) {
+    if (task.action === "enroll" && this.panel === task.submission) {
+      this.panel = signal.aborted ? { kind: "choose" } : previous;
+      if (signal.aborted) this.error = failure(error, task.action);
+    }
+    if (signal.aborted) return;
     const enrollment = task.action === "enroll" ? enrollmentFailure(error) : undefined;
     if (status(error, 401)) this.unavailable = "signed-out";
     else if (error instanceof ReadbackError) this.unavailable = "failed";
@@ -168,16 +173,14 @@ export class PrusaEditor {
   }
 
   render(models?: ReadValue<PrinterModel[]>) {
-    const title = this.target ? `Link Prusa Connect to ${this.target.name}` : "Prusa · Prusa Connect";
-    return html`${heading(
-      "Printers",
-      "A live view of the machines in your workshop.",
-      button("‹ Fleet", () => this.host.close(), this.busy === "enroll", "link"),
-    )}
-      <section class="printers-editor-panel printers-editor-flow" ?data-unsaved=${unsavedReview(this.panel)}>
-        <h2 class="printers-editor-panel-title" tabindex="-1" data-pe-focus="prusa">${title}</h2>
-        ${banner(this.error)}${this.content(models)}
-      </section>`;
+    return prusaPanel({
+      title: this.target ? `Link Prusa Connect to ${this.target.name}` : "Prusa · Prusa Connect",
+      saving: this.panel.kind === "submitted" && this.panel.status === "saving",
+      unsaved: unsavedReview(this.panel),
+      close: () => this.host.close(),
+      error: this.error,
+      content: this.content(models),
+    });
   }
 
   private content(models?: ReadValue<PrinterModel[]>) {
@@ -186,6 +189,7 @@ export class PrusaEditor {
     const override = host.runtime.session ? this.unavailable : "signed-out";
     const notice = accountStatus(value, latest, override, this.route, close, this.visit.refresh);
     if (notice || !latest) return notice;
+    if (this.panel.kind === "submitted") return submitted(this.panel, close);
     if (this.panel.kind === "manage") return this.manage(this.panel, models);
     if (this.panel.kind === "sign-in") return this.signIn(latest, this.panel.account);
     if (!latest.connections.length) return this.signIn(latest);
@@ -214,7 +218,6 @@ export class PrusaEditor {
     if (discovery?.printers.length && review)
       return reviewPrinters(review, {
         id: this.host.id,
-        route: this.route,
         account,
         discovery,
         busy: Boolean(this.busy),
@@ -234,13 +237,10 @@ export class PrusaEditor {
           this.host.update();
         },
         test: (printers, prior) => void this.run({ action: "test-printers", account, printers, prior }),
-        enroll: (printers) => void this.run({ action: "enroll", account, printers }),
+        enroll: (printers, summary) =>
+          void this.run({ action: "enroll", account, printers, submission: new Submission(account, summary) }),
       });
-    return html`
-      ${this.busy ? html`<p class="printers-editor-hint" role="status">Checking for printers on ${account.name}…</p>` : nothing}
-      ${discovery ? html`<p class="printers-editor-hint" role="status" data-state="empty">No printers found on ${account.name}.</p>` : nothing}
-      <div class="printers-editor-actions">${button("Back", this.back, Boolean(this.busy))}
-        ${!this.busy ? button("Retry printer check", () => void this.run({ action: "printers", account }), false, "primary") : nothing}
-      </div>`;
+    const retry = () => void this.run({ action: "printers", account });
+    return checking(account, Boolean(discovery), Boolean(this.busy), this.back, retry);
   }
 }

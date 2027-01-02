@@ -2,19 +2,19 @@ import type { BrowserRuntime, ReadValue } from "@prism3d/shared/runtime";
 import type { EditorHost } from "../local";
 import { type Accounts, accountsResource } from "./api";
 
-/** Returning to the tab rechecks this profile; no private details survive the prior visit. */
+/** Recheck the profile on return. Leaving the page also retires submitted receipts. */
 export class AccountVisit {
   private read: ReturnType<BrowserRuntime["watch"]> | undefined;
   private pending: AbortController | undefined;
 
   constructor(
     private readonly host: EditorHost,
-    private readonly reset: () => void,
+    private readonly reset: (reason: "refresh" | "leave") => void,
     private readonly receive: (value: ReadValue<Accounts>) => void,
   ) {
     const win = host.document.defaultView;
     win?.addEventListener("focus", this.refresh);
-    win?.addEventListener("pagehide", this.suspend);
+    win?.addEventListener("pagehide", this.leave);
     win?.addEventListener("pageshow", this.restored);
     host.document.addEventListener("visibilitychange", this.refresh);
   }
@@ -24,7 +24,7 @@ export class AccountVisit {
   }
 
   refresh = () => {
-    this.suspend();
+    this.suspend("refresh");
     if (this.host.document.hidden || !this.host.runtime.session) return;
     this.pending = new AbortController();
     this.read = this.host.runtime.watch(accountsResource(), this.receive);
@@ -34,18 +34,20 @@ export class AccountVisit {
     if (event.persisted) this.refresh();
   };
 
-  private suspend = () => {
+  private leave = () => this.suspend("leave");
+
+  private suspend(reason: "refresh" | "leave") {
     this.pending?.abort();
     this.read?.unsubscribe();
     this.pending = this.read = undefined;
-    this.reset();
-  };
+    this.reset(reason);
+  }
 
   dispose() {
-    this.suspend();
+    this.leave();
     const win = this.host.document.defaultView;
     win?.removeEventListener("focus", this.refresh);
-    win?.removeEventListener("pagehide", this.suspend);
+    win?.removeEventListener("pagehide", this.leave);
     win?.removeEventListener("pageshow", this.restored);
     this.host.document.removeEventListener("visibilitychange", this.refresh);
   }

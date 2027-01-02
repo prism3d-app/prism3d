@@ -1,11 +1,40 @@
 import type { ReadValue } from "@prism3d/shared/runtime";
-import { html, nothing } from "lit";
+import { html, nothing, type TemplateResult } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import { loginPath } from "../../../../../../../shared/web/src/app-path";
-import { button, field, formOf } from "../view";
+import { banner, button, field, formOf, heading, type Problem } from "../view";
 import { type Accounts, type Connection, status } from "./api";
 
 const labels = { connected: "Connected", expired: "Sign-in expired", unavailable: "Unavailable" };
+
+export function prusaPanel(options: {
+  title: string;
+  saving: boolean;
+  unsaved: boolean;
+  close(): void;
+  error: Problem | undefined;
+  content: TemplateResult | undefined;
+}) {
+  const { title, saving, unsaved, close, error, content } = options;
+  return html`${heading(
+    "Printers",
+    "A live view of the machines in your workshop.",
+    html`<span class="printers-editor-return">${button("‹ All printers", close, saving, "link")}</span>`,
+  )}
+    <section class="printers-editor-panel printers-editor-flow" ?data-unsaved=${unsaved || saving}>
+      <h2 class="printers-editor-panel-title" tabindex="-1" data-pe-focus="prusa">${title}</h2>
+      ${banner(error)}${content}
+    </section>`;
+}
+
+export function checking(account: Connection, empty: boolean, busy: boolean, back: () => void, retry: () => void) {
+  return html`
+    ${busy ? html`<p class="printers-editor-hint" role="status">Checking for printers on ${account.name}…</p>` : nothing}
+    ${empty ? html`<p class="printers-editor-hint" role="status" data-state="empty">No printers found on ${account.name}.</p>` : nothing}
+    <div class="printers-editor-actions">${button("Back", back, busy)}
+      ${!busy ? button("Retry printer check", retry, false, "primary") : nothing}
+    </div>`;
+}
 
 export function chooseAccount(accounts: Accounts, choose: (account?: Connection) => void, close: () => void) {
   return html`<p class="printers-editor-hint">Choose which of your connections to look for printers on. No extra key is needed.</p>

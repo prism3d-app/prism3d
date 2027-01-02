@@ -1,5 +1,6 @@
 import type { BrowserRuntime, RequestContext } from "@prism3d/shared/runtime";
 import { hostOwner, probe, write } from "../requests";
+import type { Submission } from "./added";
 import {
   accountRecord,
   type Checks,
@@ -18,7 +19,7 @@ export type Task =
   | { action: "connect"; name: string; account?: Connection | undefined }
   | { action: "printers"; account: Connection }
   | { action: "test-printers"; account: Connection; printers: Printer[]; prior?: Checks | undefined }
-  | { action: "enroll"; account: Connection; printers: Enrollment[] };
+  | { action: "enroll"; account: Connection; printers: Enrollment[]; submission: Submission };
 
 export async function runPrusa(runtime: BrowserRuntime, signal: AbortSignal, task: Task) {
   const { action, account } = task;

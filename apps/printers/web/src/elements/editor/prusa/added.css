@@ -1,0 +1,36 @@
+printers-editor .printers-editor-return {
+  align-self: center;
+  flex: none;
+}
+
+printers-editor .printers-editor-receipts {
+  display: grid;
+  gap: var(--space-16);
+}
+
+printers-editor .printers-editor-receipt {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  padding: var(--space-12) var(--space-16);
+  border-radius: var(--radius-lg);
+  background: var(--sunken);
+  font: var(--type-body-strong);
+  overflow-wrap: anywhere;
+}
+
+printers-editor .printers-editor-receipt::before {
+  content: "";
+  flex: none;
+  width: var(--space-10);
+  height: var(--space-10);
+  border-radius: var(--radius-pill);
+  background: var(--status-finished);
+}
+
+printers-editor .printers-editor-detail {
+  display: block;
+  color: var(--muted);
+  font: var(--type-secondary);
+  overflow-wrap: anywhere;
+}
