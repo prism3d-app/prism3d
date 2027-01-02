@@ -212,11 +212,11 @@ export class Picking implements ReactiveController {
   };
 
   #context = (event: CustomEvent<ViewportPoint>) => {
-    if (this.host.historyPreview.active || this.repair.phase || this.host.sketching || this.host.shaping) return;
     const view = this.#view;
+    if (!view?.partContext) return;
     const selection = this.#selection;
-    const canvas = view?.querySelector("canvas");
-    const sight = view?.sight;
+    const canvas = view.querySelector("canvas");
+    const sight = view.sight;
     if (!sight || !canvas || !selection) return;
     const hits = partsAt(selection.models, sight, event.detail, this.inspection.appearance);
     const first = hits[0];
