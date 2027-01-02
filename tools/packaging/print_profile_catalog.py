@@ -54,10 +54,7 @@ class Artifact(TypedDict):
     annotations: dict[str, str]
 
 
-def descriptors(raw: bytes, digest: str, version: str) -> dict[str, Layer]:
-    if f"sha256:{sha256(raw)}" != digest:
-        raise ToolError("OCI manifest does not match the pinned digest")
-    oci: Artifact = json.loads(raw)
+def check_artifact(oci: Artifact, version: str) -> None:
     annotations = oci["annotations"]
     if (
         oci["schemaVersion"] != 2
@@ -69,19 +66,30 @@ def descriptors(raw: bytes, digest: str, version: str) -> dict[str, Layer]:
         != "https://github.com/prism3d-app/prism3d-print-profile-catalog"
     ):
         raise ToolError(f"Expected the reviewed {ARTIFACT_TYPE} release {version}")
+
+
+def add_layer(layers: dict[str, Layer], layer: Layer) -> None:
+    name = layer["annotations"]["org.opencontainers.image.title"]
+    if (
+        name in layers
+        or name not in LAYER_TYPES
+        or layer["mediaType"] != LAYER_TYPES[name]
+        or not re.fullmatch("sha256:[0-9a-f]{64}", layer["digest"])
+        or type(layer["size"]) is not int
+        or layer["size"] <= 0
+    ):
+        raise ToolError(f"Unexpected or duplicate OCI layer: {name}")
+    layers[name] = layer
+
+
+def descriptors(raw: bytes, digest: str, version: str) -> dict[str, Layer]:
+    if f"sha256:{sha256(raw)}" != digest:
+        raise ToolError("OCI manifest does not match the pinned digest")
+    oci: Artifact = json.loads(raw)
+    check_artifact(oci, version)
     layers: dict[str, Layer] = {}
     for layer in oci["layers"]:
-        name = layer["annotations"]["org.opencontainers.image.title"]
-        if (
-            name in layers
-            or name not in LAYER_TYPES
-            or layer["mediaType"] != LAYER_TYPES[name]
-            or not re.fullmatch("sha256:[0-9a-f]{64}", layer["digest"])
-            or type(layer["size"]) is not int
-            or layer["size"] <= 0
-        ):
-            raise ToolError(f"Unexpected or duplicate OCI layer: {name}")
-        layers[name] = layer
+        add_layer(layers, layer)
     if layers.keys() != LAYER_TYPES.keys():
         raise ToolError("Missing print profile release layers")
     return layers
@@ -101,6 +109,16 @@ def download(work: Path, repository: str, digest: str, version: str) -> dict[str
             raise ToolError(f"{name} does not match its OCI layer descriptor")
         files[name] = data
     return files
+
+
+def check_rights(name: str, rights: dict[str, str], files: dict[str, str]) -> None:
+    if (
+        rights["redistribution"] != "approved"
+        or not rights["reason"].strip()
+        or not rights["credit"].strip()
+        or rights["license_sha256"] != files[f"{name}-LICENSE"]
+    ):
+        raise ToolError(f"Unapproved {name} redistribution or license")
 
 
 def check_sources(manifest: Manifest) -> None:
@@ -126,20 +144,10 @@ def check_sources(manifest: Manifest) -> None:
         rights = source["rights"]
         if source["repository"] != repo or source["commit"] != revision:
             raise ToolError(f"Unexpected {name} source revision")
-        if (
-            rights["redistribution"] != "approved"
-            or not rights["reason"].strip()
-            or not rights["credit"].strip()
-            or rights["license_sha256"] != manifest["files"][f"{name}-LICENSE"]
-        ):
-            raise ToolError(f"Unapproved {name} redistribution or license")
+        check_rights(name, rights, manifest["files"])
 
 
-def release(files: dict[str, bytes], version: str) -> Manifest:
-    raw = files["manifest.json"]
-    if sha256(raw) != MANIFEST_SHA256:
-        raise ToolError("Untrusted print profile release manifest")
-    manifest: Manifest = json.loads(raw)
+def check_release_metadata(manifest: Manifest, version: str) -> None:
     if (
         manifest["catalog"] != "print-profiles"
         or manifest["schema"] != "prism3d.print-profiles.sqlite.v1"
@@ -150,6 +158,14 @@ def release(files: dict[str, bytes], version: str) -> Manifest:
         or manifest["setups"] != 167
     ):
         raise ToolError(f"Expected the approved generic print profile release {version}")
+
+
+def release(files: dict[str, bytes], version: str) -> Manifest:
+    raw = files["manifest.json"]
+    if sha256(raw) != MANIFEST_SHA256:
+        raise ToolError("Untrusted print profile release manifest")
+    manifest: Manifest = json.loads(raw)
+    check_release_metadata(manifest, version)
     if set(manifest["files"]) != {*NOTICES, ARCHIVE} or manifest["files"][ARCHIVE] != ARCHIVE_SHA256:
         raise ToolError("Unexpected print profile release files")
     for name, expected in manifest["files"].items():
