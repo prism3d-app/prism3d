@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use crate::database::{Pool, Read, Transaction};
 
-pub(super) use evidence::{Evidence, Reported, Watcher};
+pub(super) use evidence::{Evidence, Reported, Watcher, millis as print_millis};
 use store::Snapshot;
 
 /// The origin of the displayed total, independent of its progress cursor.

@@ -82,7 +82,7 @@ impl Evidence {
     }
 }
 
-fn millis(seconds: f64) -> Option<i64> {
+pub(in crate::printers) fn millis(seconds: f64) -> Option<i64> {
     if seconds < 0.0 {
         return None;
     }

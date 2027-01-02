@@ -4,7 +4,11 @@ const printHours = "Print hours";
 const fittedHours = "Hours on a printer";
 
 export const partKinds = {
-  nozzle: { label: "Nozzle", wear: "Print hours, filament and abrasive hours", position: "Left toolhead nozzle" },
+  nozzle: {
+    label: "Nozzle",
+    wear: "Print hours, filament weight and estimated abrasive length",
+    position: "Left toolhead nozzle",
+  },
   hotend: { label: "Hotend", wear: printHours, position: "Left hotend" },
   plate: { label: "Plate", wear: "Prints on each side", position: "Bed" },
   toolhead: { label: "Toolhead", wear: printHours, position: "Toolhead 1" },

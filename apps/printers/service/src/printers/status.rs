@@ -9,6 +9,9 @@ pub(super) use crate::material_readings::{Filament, NozzleInfo, Slot, SlotTag};
 
 use super::errors::Raised;
 
+mod nozzle_plan;
+pub use nozzle_plan::{NozzleFeed, NozzlePath, NozzlePlan};
+
 /// Normalize the device's channel key before discarding protocol details.
 /// The source, generation and device are separate parts of a series.
 pub(super) fn channel(key: &str) -> ChannelId {
@@ -126,6 +129,8 @@ pub struct Readings {
     /// The positions the printer says feed its current job, with what the slicer planned to use
     /// from each. Empty when it does not say.
     pub feeds: Vec<Feed>,
+    /// A complete plan routed to physical nozzles, or an explicit gap in that evidence.
+    pub nozzle_plan: Option<NozzlePlan>,
     /// Each filament unit that can dry and what it reports about drying, for the drying runs
     /// recorded for the filament service. Empty when the printer has none.
     pub drying: Vec<UnitDrying>,
@@ -142,6 +147,12 @@ pub struct Details {
     /// A display default is not evidence of the printer's phase for this poll.
     #[serde(skip)]
     pub(super) job_state_fallback: bool,
+    /// The adapter saw a phase before the job's planned printing could begin.
+    #[serde(skip)]
+    pub(super) before_printing: bool,
+    /// The device reported the duration and native job ID together.
+    #[serde(skip)]
+    pub(super) job_duration_bound: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub firmware_version: Option<String>,
     /// Printer configuration, not the transport in use or proof of reachability.

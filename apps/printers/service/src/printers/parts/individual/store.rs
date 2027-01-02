@@ -1,3 +1,4 @@
+mod detail;
 mod history;
 mod intake;
 
@@ -10,6 +11,7 @@ use uuid::Uuid;
 use crate::database::{Pool, Transaction, expressions::lock, query_pool, query_tx};
 use crate::error::{ApiError, ApiResult, internal};
 
+pub(super) use self::detail::{Detail, detail};
 use self::history::Event;
 pub(super) use self::intake::add;
 use super::input::{CatalogUpdate, Details, Movement, Place, Replacement};
@@ -131,12 +133,6 @@ impl Actor {
     }
 }
 
-#[derive(Serialize)]
-pub(super) struct Detail {
-    part: Part,
-    history: Vec<history::Entry>,
-}
-
 fn parts() -> sea_query::SelectStatement {
     Query::select()
         .columns([
@@ -171,15 +167,6 @@ pub(super) async fn list(pool: &Pool) -> ApiResult<Vec<ListedPart>> {
         .collect::<ApiResult<Vec<_>>>()?;
     parts.sort_by_cached_key(|row| (row.part.details.name.to_lowercase(), row.part.id.0));
     Ok(parts)
-}
-
-pub(super) async fn detail(pool: &Pool, id: PartId) -> ApiResult<Detail> {
-    let select = parts().and_where(Expr::col("id").eq(id.0)).take();
-    let row: Option<PartRow> = query_pool!(pool, select, query_as_with, fetch_optional)
-        .map_err(internal("read individual printer part"))?;
-    let part = found(row)?;
-    let history = history::read(pool, id, part.revision).await?;
-    Ok(Detail { part, history })
 }
 
 pub(super) async fn has_fitted(tx: &mut Transaction<'_>, printer: PrinterId) -> sqlx::Result<bool> {

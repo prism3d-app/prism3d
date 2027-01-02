@@ -82,6 +82,7 @@ common_tables! {
     "printer_maintenance",
     "printer_maintenance_recommendations",
     "printer_maintenance_tasks",
+    "printer_part_print_wear",
     "printer_positions",
     "printer_power_assignments",
     "printer_power_bindings",

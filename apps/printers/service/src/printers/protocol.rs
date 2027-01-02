@@ -329,7 +329,7 @@ impl Live {
                 .status(http, target)
                 .await
                 .map_err(|()| StatusError::Unreachable),
-            Live::Bambu(live) => live.status(target).await,
+            Live::Bambu(live) => live.status(target, model).await,
         }
     }
 

@@ -52,6 +52,55 @@ Retirement frees the position, but the record and its history remain readable.
 Before removing a printer, move any parts still fitted to it. Previous printer
 positions remain in move history even after removal.
 
+The job journal retains a printer-reported print duration at opening and at the
+matching native terminal report. These are milliseconds of print time, not
+wall time, and either can be absent. Do not assign a duration from a similarly
+named print or extrapolate missing values from job progress. Existing jobs and
+printers that did not report a duration with the native job ID keep unknown
+evidence. Moonraker's separate history and timing responses do not prove that
+pairing. Bambu's LAN report does not provide a verified job duration.
+
+At job opening, Machines records the fitted parts under the printer's placement
+lock. At close it records the difference between valid opening and terminal
+durations against each part that stayed fitted. Catalog edits do not change a
+fitting. Moving a part away and back is still a move; the job counter cannot
+be split across such a change, so that job contributes no measured time to
+that part. A successful job counts one print for its single recorded plate
+if it stayed fitted. Failed and stopped jobs can contribute measured time,
+but do not count as finished prints. The detail route returns nullable
+`wear.print_ms` and `wear.prints` totals, with no evidence distinct from zero.
+
+`wear.planned_filament_mg` is a slicer estimate, not a measured stock deduction.
+Machines counts it only for a successful native job observed before printing,
+when the complete feed plan was stable and the tracked nozzle stayed fitted.
+Bambu H2S and P2S have one fixed nozzle path and need one recorded nozzle.
+On H2D and H2D Pro, the two external holders have explicit routes: holder 255
+feeds the fitting position `nozzle:bambu:right`, and 254 feeds
+`nozzle:bambu:left`. These exact keys opt a tracked nozzle into the corresponding
+route. A display name, the active heater, or a dual-head AMS slot does not
+identify the nozzle. Partial routing does not establish a nozzle's total
+weight. A changed plan cannot establish either estimate.
+
+`wear.planned_abrasive_filament_mm` counts known abrasive filament in
+millimeters of input filament, estimated from Bambu's `used_m` slicer data.
+It does not require or estimate elapsed time. Each feed contributes only to
+its verified nozzle, including on multi-nozzle and mixed-material jobs.
+Missing lengths, changed spools, unknown routes, and unknown materials
+contribute nothing; an incomplete result is an estimate of the known
+abrasive portion only.
+Zero requires complete evidence that the nozzle's planned feeds were
+non-abrasive (or a positive length small enough to round to zero).
+
+At a verified finish, Machines queues eligible lengths with the exact usage
+feed and fact IDs. The optional worker uses the job-scoped Filament
+reader outside the Machines write transaction. A successful reread replaces
+that job's contribution; a temporarily unavailable owner leaves the last
+accepted result in place. Missing answers on recent jobs retry within a
+minute. Settled and older answers are rechecked hourly so explicit attribution
+corrections can revise totals without replaying or double-counting the job.
+It never converts weight to length or replaces a material answer with a
+printer label or the currently fitted spool.
+
 Shared stock reads require workshop admission. Changes require the existing
 inventory grant and, for each printer a move touches, that printer's assignment
 grant. These routes record a person's observation; they send no printer commands.

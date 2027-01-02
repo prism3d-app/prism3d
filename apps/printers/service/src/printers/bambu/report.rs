@@ -195,10 +195,13 @@ pub fn parse(report: &Value) -> PrinterStatus {
             slots,
             positions: Some(positions::positions(print)),
             feeds: Vec::new(),
+            nozzle_plan: None,
             drying: drying::drying(print),
             light: light(print),
             details: Details {
                 job_state_fallback: state.is_some() && reported.is_none(),
+                before_printing: matches!(state, Some("PREPARE" | "SLICING"))
+                    && print["layer_num"].as_u64().is_none_or(|layer| layer == 0),
                 units,
                 motion: Some(motion::motion(report, heaters.extruding)),
                 ..device::details(print)

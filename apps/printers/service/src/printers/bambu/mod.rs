@@ -13,6 +13,7 @@ mod heaters;
 mod link;
 mod motion;
 mod nozzle;
+mod nozzle_routes;
 mod plate_image;
 mod positions;
 mod recovery;
@@ -48,6 +49,19 @@ const FIRST_REPORT: Duration = Duration::from_secs(10);
 /// Push reports cover changes. Refresh the full report on a quiet printer, but do not let rapid
 /// controls repeatedly request a potentially costly `pushall`.
 const REFRESH_REPORT: Duration = Duration::from_secs(5 * 60);
+
+/// Reviewed Bambu Studio `sn_prefix` values for these saved model IDs.
+fn machine_prefix(model: &Model) -> Option<&'static str> {
+    Some(match model.id {
+        "bambu-h2s" => "093",
+        "bambu-h2d" => "094",
+        "bambu-h2d-pro" => "239",
+        "bambu-h2c" => "31B",
+        "bambu-p2s" => "22E",
+        "bambu-h3c" => "32X",
+        _ => return None,
+    })
+}
 
 /// A host, or a host and port. Bambu's MQTT broker has no path or scheme to give.
 pub fn normalize_address(input: &str) -> Result<String, &'static str> {
@@ -166,6 +180,7 @@ impl Live {
     pub(super) async fn status(
         &mut self,
         target: Target<'_>,
+        model: &Model,
     ) -> Result<PrinterStatus, StatusError> {
         self.ensure_status(target).await?;
         let link = self.link.as_ref().ok_or(StatusError::Unreachable)?;
@@ -179,7 +194,8 @@ impl Live {
             // Another job's plan is dropped, so it is never taken for this one's.
             self.planned = self.planned.take().filter(|p| p.fits(&status, plate));
             if let Some(planned) = &self.planned {
-                slicer::attach(&mut status, print, plate, planned);
+                let layout = nozzle_routes::layout(model, target.serial, print);
+                slicer::attach(&mut status, print, plate, planned, layout);
             }
         }
         Ok(status)

@@ -67,10 +67,11 @@ pub(super) async fn insert_job(
     let mut tx = pool.begin().await?;
     // A running or paused job is evidence of printer acceptance, including
     // a print started elsewhere. Opening and qualification are one commit.
+    let preparation = super::store::begin_job(&mut tx, printer).await?;
     let awaiting_flow = insert_open(&mut tx, id, printer, update).await?;
     insert_event(&mut tx, id, "started").await?;
     let capture_layers = super::timelapses::open(&mut tx, id).await?;
-    let preparation = super::store::begin_job(&mut tx, printer).await?;
+    super::parts::wear::open(&mut tx, id, printer, update).await?;
     let paused = update.job_state.as_deref() == Some("paused");
     if paused {
         insert_event(&mut tx, id, "paused").await?;
@@ -121,7 +122,11 @@ async fn insert_open(
             ("p", "connection_revision"),
             ("policy", "threshold"),
         ])
-        .exprs([tx.now(), tx.now()])
+        .exprs([
+            tx.now(),
+            tx.now(),
+            Expr::val(reported_print_duration(update).map(|(_, millis)| millis)),
+        ])
         .from_as("printers", "p")
         .from_as("print_recording_policy", "policy")
         .and_where(Expr::col(("p", "id")).eq(printer))
@@ -142,6 +147,7 @@ async fn insert_open(
             "recording_threshold",
             "started_at",
             "created_at",
+            "reported_print_start_ms",
         ])
         .select_from(opening)
         .expect("the opening query selects each job column")
@@ -196,6 +202,8 @@ pub(super) async fn close(
     update: Option<&PrinterStatus>,
 ) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;
+    // Order the fitting fence before the job lock, as on printer removal.
+    super::store::lock_part_printer(&mut tx, subject.machine).await?;
     let mut statement = Query::select();
     statement
         .expr(Expr::col("ended_at").is_null())
@@ -233,7 +241,7 @@ async fn finish(
         }
     }
     let finished = end == Some("finished");
-    usage.finish(tx, subject, update, finished).await?;
+    let closed_usage = usage.finish(tx, subject, update, finished).await?;
     let recorded_at = CaseStatement::new()
         .case(
             Expr::col("recording_threshold")
@@ -245,11 +253,34 @@ async fn finish(
     let statement = Query::update()
         .table("jobs")
         .value("ended_at", tx.now())
+        .value("reported_print_ms", terminal_print_duration(update))
         .value("recorded_at", recorded_at)
         .and_where(Expr::col("id").eq(job))
         .take();
     query_tx!(tx, statement, query_with, execute)?;
+    let terminal_id = update.and_then(|poll| poll.job_id.as_deref());
+    super::parts::wear::close(tx, job, finished, terminal_id, closed_usage).await?;
     Ok(())
+}
+
+fn terminal_print_duration(update: Option<&PrinterStatus>) -> Expr {
+    match update.and_then(reported_print_duration) {
+        Some((native, millis)) => CaseStatement::new()
+            .case(Expr::col("printer_job_id").eq(native), millis)
+            .finally(Expr::val(None::<i64>))
+            .into(),
+        None => Expr::val(None::<i64>),
+    }
+}
+
+fn reported_print_duration(poll: &PrinterStatus) -> Option<(&str, i64)> {
+    // A cached Moonraker history ID and a separate print_stats response may
+    // refer to different runs of the same file. Don't turn them into job hours.
+    poll.readings
+        .as_ref()
+        .filter(|r| r.details.job_duration_bound)?;
+    let native = poll.job_id.as_deref().filter(|id| !id.is_empty())?;
+    Some((native, super::hours::print_millis(poll.print_duration?)?))
 }
 
 /// Retire an open job and its usage on machine removal, in the same owner transaction.

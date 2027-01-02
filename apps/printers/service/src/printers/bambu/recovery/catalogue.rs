@@ -12,14 +12,8 @@
 use crate::printers::{models::Model, recovery::Action};
 
 pub(super) fn actions(model: &Model, serial: &str, code: u32) -> &'static [Action] {
-    let prefix = match model.id {
-        "bambu-h2s" => "093",
-        "bambu-h2d" => "094",
-        "bambu-h2d-pro" => "239",
-        "bambu-h2c" => "31B",
-        "bambu-p2s" => "22E",
-        "bambu-h3c" => "32X",
-        _ => return &[],
+    let Some(prefix) = super::super::machine_prefix(model) else {
+        return &[];
     };
     if !serial.starts_with(prefix) {
         return &[];

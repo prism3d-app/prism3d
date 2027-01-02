@@ -63,6 +63,7 @@ pub(crate) use maintenance::recommendations::seed_existing as seed_maintenance_r
 pub use materials::{MaterialsPort, PlacementPort};
 pub use models::Model;
 pub(crate) use overlays::routes as overlay_routes;
+pub(crate) use parts::wear::reconcile_abrasive_wear;
 #[cfg(unix)]
 pub use plate_check::PlateAdvisory;
 #[cfg(unix)]
