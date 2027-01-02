@@ -10,12 +10,16 @@ from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 
-from tools.ci import REPOSITORY, actions_artifacts, fork_semgrep, rust_owners, rust_shards
+from tools.ci import REPOSITORY, rust_owners, rust_shards
 from tools.ci.visual_review.github import Document
 from tools.process import ToolError, output
 
 GATE = "CI verified"
 ATTRIBUTION = "Check PR and commit attribution"
+SEMGREP = "semgrep-cloud-platform/scan"
+# Match the check sources pinned by the repository's Protect main ruleset.
+ACTIONS_APP_ID = 15368
+SEMGREP_APP_ID = 6508889
 TARGET_SECONDS = 600
 
 
@@ -139,21 +143,12 @@ def completion(rows: Sequence[Document], name: str, created: datetime) -> int | 
     return seconds(created, matches[0].get("completed_at"))
 
 
-def checks(sha: str) -> list[Document]:
-    rows = listing(f"commits/{sha}/check-runs?filter=all", "check_runs")
-    return [row for row in rows if row["app"]["slug"] == "github-actions"]
-
-
-def last_required(run_id: int, head: str, created: datetime, gate: int) -> int | None:
-    artifacts = listing(f"actions/runs/{run_id}/artifacts", "artifacts")
-    merges = [a["name"].removeprefix("tested-merge-") for a in artifacts if a["name"].startswith("tested-merge-")]
-    if len(merges) != 1 or not actions_artifacts.SHA.fullmatch(merges[0]):
-        return None
-    siblings = checks(head)
-    attribution = completion(siblings, ATTRIBUTION, created)
-    # Direct scans report on the head. Trusted fork scans publish on the merge.
-    scans = [row for row in siblings if row["name"] == fork_semgrep.CHECK]
-    semgrep = completion(scans or checks(merges[0]), fork_semgrep.CHECK, created)
+def last_required(head: str, created: datetime, gate: int) -> int | None:
+    checks = listing(f"commits/{head}/check-runs?filter=all", "check_runs")
+    actions = [row for row in checks if (row.get("app") or {}).get("id") == ACTIONS_APP_ID]
+    scans = [row for row in checks if (row.get("app") or {}).get("id") == SEMGREP_APP_ID]
+    attribution = completion(actions, ATTRIBUTION, created)
+    semgrep = completion(scans, SEMGREP, created)
     if attribution is None or semgrep is None:
         return None
     return max(gate, attribution, semgrep)
@@ -174,7 +169,7 @@ def measure(run: Document) -> Sample:
     initial = [job for job in active if job["run_attempt"] == 1]
     repeated = [job for job in active if 1 < job["run_attempt"] <= retries + 1]
     gate = completion(initial, GATE, created) if first == "success" else None
-    required = last_required(run_id, run["head_sha"], created, gate) if gate is not None else None
+    required = last_required(run["head_sha"], created, gate) if gate is not None else None
     return Sample(
         run_id,
         created,
@@ -253,7 +248,7 @@ def report(samples: Sequence[Sample], window: int) -> None:
     print("|---|---|---|---|---|")
     for label, runs in windows.items():
         latency_row(label, runs)
-    print("\nLast required includes CI verified, attribution and semgrep/ci. Publication is advisory.\n")
+    print(f"\nLast required includes CI verified, attribution and {SEMGREP}. Publication is advisory.\n")
     by_scope(windows)
     print("\nCI runner-minutes: summed job durations, not billing (measured runs / eligible runs).\n")
     print("| Window | Runs | Failed first | Cancelled first | Other/unknown first | First min | Retries | Retry min |")
