@@ -41,7 +41,7 @@ function explicit(values: Values, key: string) {
   return Object.hasOwn(values, key) ? values[key] : null;
 }
 
-function changed(values: Values, { key, value }: ProcessEdit): Values | undefined {
+export function changedValues(values: Values, { key, value }: Pick<ProcessEdit, "key" | "value">): Values | undefined {
   if (explicit(values, key) === value) return;
   if (value !== null) return { ...values, [key]: value };
   const next = { ...values };
@@ -58,7 +58,7 @@ export function replaceGlobal(state: EditorState, id: string, process: Values) {
 }
 
 function changeGlobal(state: EditorState, id: string, edit: ProcessEdit) {
-  const process = changed(state.globalProcess[id] ?? {}, edit);
+  const process = changedValues(state.globalProcess[id] ?? {}, edit);
   if (!process) return;
   const globalProcess = replaceGlobal(state, id, process);
   if (!globalProcess) return;
@@ -83,7 +83,7 @@ export function emptyExceptions({ process, machine, filaments, local }: BoundOve
 
 function changedProfile(profile: BoundOverrides, edit: ProcessEdit): BoundOverrides | undefined {
   if (edit.scope === "part") return changedPart(profile, edit);
-  const process = changed(profile.process, edit);
+  const process = changedValues(profile.process, edit);
   return process && { ...profile, process };
 }
 
@@ -91,7 +91,7 @@ function changedPart(profile: BoundOverrides, edit: Extract<ProcessEdit, { scope
   const entries = profile.local.filter((entry) => sameAddress(entry, edit.part));
   if (entries.length > 1) return;
   const [previous] = entries;
-  const values = changed(previous?.values ?? {}, edit);
+  const values = changedValues(previous?.values ?? {}, edit);
   if (!values) return;
   if (!previous) {
     const { ref, volume } = edit.part;

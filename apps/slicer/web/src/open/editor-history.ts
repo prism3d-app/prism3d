@@ -1,9 +1,12 @@
 import type { PhysicalTargetSelection } from "../physical-target/selection";
+import type { PrintSetup } from "../profiles/snapshot";
+import { sameDraftParts } from "./draft-parts";
 import type { EditorPlateId, Plate } from "./editor-document";
-import type { GlobalProcess } from "./editor-plan";
+import { type GlobalProcess, sameValues } from "./editor-plan";
 import { newPlate } from "./editor-plates";
 import { samePart } from "./part-placements";
 import { readPhysicalTarget, samePhysicalTarget } from "./physical-target";
+import type { Overrides } from "./plate-input";
 
 export interface PlateChange {
   readonly after: readonly Plate[];
@@ -13,29 +16,43 @@ export interface PlateChange {
 export interface EditorState {
   readonly plates: readonly Plate[];
   readonly physicalTarget: PhysicalTargetSelection | null;
+  readonly printSetup: PrintSetup | undefined;
   readonly globalProcess: GlobalProcess;
+  readonly draftProcess: Overrides["process"];
 }
 
 export interface DocumentSnapshot {
   readonly plates: readonly Plate[];
   readonly physicalTarget?: PhysicalTargetSelection;
+  readonly printSetup?: PrintSetup;
   readonly globalProcess?: GlobalProcess;
+  readonly draftProcess?: Overrides["process"];
   readonly nextPlate: number;
   readonly nextCopy: number;
 }
 
-export function restoredState({ plates, physicalTarget, globalProcess = {} }: DocumentSnapshot): EditorState {
-  return { plates, physicalTarget: readPhysicalTarget(physicalTarget) ?? null, globalProcess };
+export function restoredState(snapshot: DocumentSnapshot): EditorState {
+  const { plates, physicalTarget, globalProcess = {}, draftProcess = {} } = snapshot;
+  const printSetup = snapshot.printSetup && Object.freeze({ ...snapshot.printSetup });
+  return {
+    plates,
+    physicalTarget: readPhysicalTarget(physicalTarget) ?? null,
+    printSetup,
+    globalProcess,
+    draftProcess,
+  };
 }
 
 export function snapshotOf(state: EditorState, nextPlate: number, nextCopy: number): DocumentSnapshot {
-  const { plates, physicalTarget, globalProcess } = state;
+  const { plates, physicalTarget, globalProcess, draftProcess } = state;
   return structuredClone({
     nextPlate,
     nextCopy,
     plates,
     ...(physicalTarget && { physicalTarget }),
+    ...(state.printSetup && { printSetup: state.printSetup }),
     ...(Object.keys(globalProcess).length && { globalProcess }),
+    ...(Object.keys(draftProcess).length && { draftProcess }),
   });
 }
 
@@ -45,7 +62,13 @@ interface Edit {
   readonly affected: readonly EditorPlateId[];
 }
 
-export const emptyEditorState: EditorState = { plates: [], physicalTarget: null, globalProcess: {} };
+export const emptyEditorState: EditorState = {
+  plates: [],
+  physicalTarget: null,
+  printSetup: undefined,
+  globalProcess: {},
+  draftProcess: {},
+};
 const HISTORY_LIMIT = 100;
 
 /** The opened baseline is independent of bounded Undo and Redo. */
@@ -87,11 +110,14 @@ export class EditorHistory {
     return { state: direction === "undo" ? change.before : change.after, affected: change.affected };
   }
 
-  hasChanges({ plates, physicalTarget, globalProcess }: EditorState) {
+  hasChanges({ plates, physicalTarget, printSetup, globalProcess, draftProcess }: EditorState) {
     const original = this.#original;
     return (
       !samePhysicalTarget(physicalTarget, original.physicalTarget) ||
+      printSetup?.materialId !== original.printSetup?.materialId ||
+      printSetup?.snapshot !== original.printSetup?.snapshot ||
       !sameGlobals(globalProcess, original.globalProcess) ||
+      !sameValues(draftProcess, original.draftProcess) ||
       (plates !== original.plates &&
         (plates.length !== original.plates.length ||
           plates.some((plate, index) => !matchesOriginal(plate, original.plates[index]))))
@@ -129,30 +155,30 @@ function sameGlobals(a: GlobalProcess, b: GlobalProcess) {
   if (a === b) return true;
   return (
     Object.keys(a).length === Object.keys(b).length &&
-    Object.entries(a).every(([id, values]) => {
-      const other = b[id];
-      return (
-        other &&
-        Object.keys(values).length === Object.keys(other).length &&
-        Object.entries(values).every(([key, value]) => other[key] === value)
-      );
-    })
+    Object.entries(a).every(([id, values]) => Object.hasOwn(b, id) && sameValues(values, b[id]))
   );
 }
 
-function matchesOriginal(
-  { id, sourceNumber, name, locked, lockedParts, plan, membership }: Plate,
-  original: Plate | undefined,
-) {
+function matchesOriginal(plate: Plate, original: Plate | undefined) {
   return (
-    original?.id === id &&
-    original.sourceNumber === sourceNumber &&
-    original.name === name &&
-    original.locked === locked &&
-    sameLocks(original.lockedParts, lockedParts) &&
-    samePlan(original.plan, plan) &&
-    (membership === original.membership || JSON.stringify(membership) === JSON.stringify(original.membership))
+    original?.id === plate.id &&
+    original.sourceNumber === plate.sourceNumber &&
+    original.name === plate.name &&
+    original.locked === plate.locked &&
+    sameLocks(original.lockedParts, plate.lockedParts) &&
+    sameSettings(original, plate) &&
+    sameMembership(plate.membership, original.membership)
   );
+}
+
+function sameSettings(a: Plate, b: Plate) {
+  return (
+    sameValues(a.draftProcess, b.draftProcess) && sameDraftParts(a.draftParts, b.draftParts) && samePlan(a.plan, b.plan)
+  );
+}
+
+function sameMembership(a: Plate["membership"], b: Plate["membership"]) {
+  return a === b || JSON.stringify(a) === JSON.stringify(b);
 }
 
 function sameLocks(a: Plate["lockedParts"], b: Plate["lockedParts"]) {

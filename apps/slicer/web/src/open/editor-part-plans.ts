@@ -1,3 +1,5 @@
+import { withDraftParts } from "./draft-parts";
+import type { Plate } from "./editor-document";
 import { emptyPlan, type Plan } from "./editor-plan";
 import type { PartRef } from "./part-membership";
 import { partKey, samePart } from "./part-placements";
@@ -19,33 +21,47 @@ function copyTargets(copies: readonly PlanCopy[]) {
   return targets;
 }
 
-export function editPartPlans(plan: Plan | null, removed: readonly PartRef[], copies: readonly PlanCopy[]) {
-  if (!plan?.settings.size || (!removed.length && !copies.length)) return plan;
+function membershipEdit(removed: readonly PartRef[], copies: readonly PlanCopy[]) {
   const deleted = new Set(removed.map(partKey));
   const bySource = copyTargets(copies);
+  return function edit<T extends { readonly ref: PartRef }>(local: readonly T[]) {
+    const added = local.flatMap((entry) => (bySource.get(partKey(entry.ref)) ?? []).map((ref) => ({ ...entry, ref })));
+    const remaining = local.filter(({ ref }) => !deleted.has(partKey(ref)));
+    return added.length || remaining.length !== local.length ? [...remaining, ...added] : local;
+  };
+}
+
+function editProfiles(plan: Plan, edit: ReturnType<typeof membershipEdit>) {
   const settings = new Map(plan.settings);
   let changed = false;
   for (const [key, profile] of settings) {
-    const added = profile.local.flatMap((entry) =>
-      (bySource.get(partKey(entry.ref)) ?? []).map((ref) => ({ ...entry, ref })),
-    );
-    const remaining = profile.local.filter(({ ref }) => !deleted.has(partKey(ref)));
-    if (added.length || remaining.length !== profile.local.length) {
-      settings.set(key, { ...profile, local: [...remaining, ...added] });
+    const local = edit(profile.local);
+    if (local !== profile.local) {
+      settings.set(key, { ...profile, local });
       changed = true;
     }
   }
   return changed ? { ...plan, settings } : plan;
 }
 
+export function editPartPlans(plate: Plate, removed: readonly PartRef[], copies: readonly PlanCopy[]) {
+  const { plan, draftParts } = plate;
+  if ((!plan?.settings.size && !draftParts) || (!removed.length && !copies.length)) return plate;
+  const edit = membershipEdit(removed, copies);
+  const updated = draftParts ? withDraftParts(plate, edit(draftParts)) : plate;
+  const next = plan?.settings.size ? editProfiles(plan, edit) : plan;
+  return next === plan ? updated : { ...updated, plan: next };
+}
+
 function emptyProfile({ distributionId, filaments }: BoundOverrides): BoundOverrides {
   return { distributionId, filaments: filaments.map(() => ({})), local: [], machine: {}, process: {} };
 }
 
-export function movePartPlans(source: Plan | null, destination: Plan | null, part: PartRef) {
-  const target = new Map(destination?.settings);
+export function movePartPlans(source: Plate, destination: Plate, part: PartRef) {
+  const draft = source.draftParts?.find(({ ref }) => samePart(ref, part));
+  const target = new Map(destination.plan?.settings);
   let changed = false;
-  for (const [key, profile] of source?.settings ?? []) {
+  for (const [key, profile] of source.plan?.settings ?? []) {
     const moving = profile.local.filter(({ ref }) => samePart(ref, part));
     if (!moving.length) continue;
     // A moved part brings its own overrides, not the source plate's global settings or active selection.
@@ -53,9 +69,10 @@ export function movePartPlans(source: Plan | null, destination: Plan | null, par
     target.set(key, { ...existing, local: [...existing.local, ...moving] });
     changed = true;
   }
-  if (!changed) return { source, destination };
+  if (!changed && !draft) return { source, destination };
+  const updated = draft ? withDraftParts(destination, [...(destination.draftParts ?? []), draft]) : destination;
   return {
     source: editPartPlans(source, [part], []),
-    destination: { ...(destination ?? emptyPlan), settings: target },
+    destination: changed ? { ...updated, plan: { ...(destination.plan ?? emptyPlan), settings: target } } : updated,
   };
 }

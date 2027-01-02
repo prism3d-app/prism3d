@@ -8,6 +8,13 @@ function membershipOf(plates: readonly Plate[], id: EditorPlateId) {
 export class EditorRevisions {
   readonly #slice = new Map<EditorPlateId, number>();
   readonly #geometry = new Map<EditorPlateId, number>();
+  readonly #signals = new Map<EditorPlateId, AbortController>();
+
+  untilEdited(id: EditorPlateId) {
+    const controller = this.#signals.get(id) ?? new AbortController();
+    this.#signals.set(id, controller);
+    return controller.signal;
+  }
 
   slice(id: EditorPlateId) {
     return this.#slice.get(id) ?? 0;
@@ -21,9 +28,14 @@ export class EditorRevisions {
     const revision = this.slice(id) + 1;
     this.#slice.set(id, revision);
     if (before !== after && membershipOf(before, id) !== membershipOf(after, id)) this.#geometry.set(id, revision);
+    const previous = this.#signals.get(id);
+    this.#signals.delete(id);
+    previous?.abort();
   }
 
   clear() {
+    for (const controller of this.#signals.values()) controller.abort();
+    this.#signals.clear();
     this.#slice.clear();
     this.#geometry.clear();
   }

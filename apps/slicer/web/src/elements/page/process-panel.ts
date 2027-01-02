@@ -4,6 +4,7 @@ import { type EngineChoices, watchBrowserEngines } from "../../availability/pref
 import type { EditorPlateId } from "../../open/editor-document";
 import { selectionKey } from "../../open/editor-plan";
 import type { OpenModel } from "../../open/open-model";
+import { reviewDraft } from "../../settings/draft-process";
 import { reviewProcess } from "../../settings/process";
 import { BrowserSlice } from "./browser-slice";
 import type { Panels } from "./panels";
@@ -39,6 +40,7 @@ export class ProcessPanel {
   #pending: AbortController | undefined;
   #state: State = { status: "idle" };
   #catalog: ProcessCatalog | undefined;
+  #draft: ReturnType<typeof reviewDraft>;
   #pinned = false;
 
   constructor(
@@ -61,9 +63,15 @@ export class ProcessPanel {
     const selection = (id && this.model.plans.read(id)?.selection) ?? null;
     this.profiles.sync(id, selection);
     this.#pinned = !!selection;
+    this.#draft = id ? reviewDraft(this.model, id) : undefined;
+    if (!selection) this.#view.close();
     const catalog = selection
       ? this.catalogs.find((entry) => selectionKey(entry.selection) === selectionKey(selection))
       : undefined;
+    this.#syncCatalog(id, catalog);
+  }
+
+  #syncCatalog(id: EditorPlateId | undefined, catalog: ProcessCatalog | undefined) {
     if (catalog !== this.#catalog) {
       this.#view.scope.sync(undefined);
       // Following the active plate is not permission to inspect a different saved build.
@@ -80,7 +88,7 @@ export class ProcessPanel {
 
   updated() {
     this.profiles.updated();
-    if (this.#state.status === "ready") this.#view.updated();
+    if (this.#draft || this.#state.status === "ready") this.#view.updated();
   }
 
   close() {
@@ -159,8 +167,15 @@ export class ProcessPanel {
   }
 
   controls(number: number, readOnly: boolean, selection: Selection) {
+    const draft = this.#draft;
     return {
-      bar: this.profiles.bar(),
+      bar: draft
+        ? html`<span class="slicer-page-caption">Global profile</span>
+        <strong>${draft.profile.name}</strong>
+        <span class="slicer-page-caption">Bambu Lab · Generic ${draft.profile.base.match.materialId.toUpperCase()} ·
+          ${draft.profile.base.reference.split("@")[0]?.split(":").at(-1)}</span>`
+        : this.profiles.bar(),
+      offline: !!draft,
       status: this.#id ? this.#slice.status(this.#id) : nothing,
       content: this.#render(number, readOnly, selection),
     };
@@ -168,6 +183,9 @@ export class ProcessPanel {
 
   #render(number: number, readOnly: boolean, selection: Selection) {
     this.#view.scope.sync(selection);
+    const review = this.#draft;
+    if (review?.current())
+      return this.#view.render({ review, fields: processFields(review), number, readOnly, selection });
     if (!this.#pinned) return nothing;
     if (this.profiles.blocked)
       return html`<p class="slicer-page-caption" role="status">The saved browser profile isn’t available for this setup. Your edits are kept.</p>`;

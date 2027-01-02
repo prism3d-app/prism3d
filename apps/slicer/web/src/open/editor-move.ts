@@ -29,9 +29,9 @@ function transfer(source: Plate, target: Plate, part: PartRef) {
   const moved = transferPart(source, target, part);
   if (!moved) return;
   const locks = transferPartLock(source.lockedParts, target.lockedParts, part);
-  const plans = movePartPlans(source.plan, target.plan, part);
-  const remaining = { ...source, membership: moved.remaining, lockedParts: locks.remaining, plan: plans.source };
-  const updated = { ...target, membership: moved.placed, lockedParts: locks.placed, plan: plans.destination };
+  const plans = movePartPlans(source, target, part);
+  const remaining = { ...plans.source, membership: moved.remaining, lockedParts: locks.remaining };
+  const updated = { ...plans.destination, membership: moved.placed, lockedParts: locks.placed };
   return { remaining, updated };
 }
 

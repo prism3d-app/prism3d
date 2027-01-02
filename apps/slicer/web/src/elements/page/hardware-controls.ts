@@ -7,6 +7,7 @@ import {
   targetModel,
   targetOption,
 } from "../../physical-target/selection";
+import { nozzleChoices, selectedNozzle } from "../../profiles/generic";
 import { chooseNozzle, choosePrinter, chooseSurface, nozzleSize, type PrinterFilter } from "./hardware-choices";
 import { PartDialog } from "./part-dialog-host";
 import "./hardware.css";
@@ -71,21 +72,18 @@ export class HardwareControls {
   }
 
   #nozzle(model: HardwareModel, printer: CatalogModel, target: PhysicalTargetSelection, event: Event) {
+    const nozzles = nozzleChoices(printer);
     const apply = (nozzleId: string | null) => this.#apply(model, { ...target, nozzleId });
     const show = (size: number | undefined, opener?: Event): void =>
-      this.#dialog.show(
-        "Nozzle",
-        chooseNozzle(printer.nozzles, size, target.nozzleId, show, apply, this.#close),
-        opener,
-      );
-    show(targetOption(printer.nozzles, target.nozzleId)?.diameterMicrons, event);
+      this.#dialog.show("Nozzle", chooseNozzle(nozzles, size, target.nozzleId, show, apply, this.#close), opener);
+    show(selectedNozzle(target)?.diameterMicrons, event);
   }
 
   render(model: HardwareModel, disabled: boolean, bed?: readonly PointMm[]) {
     const target = model.physicalTarget;
     const printer = targetModel(target?.modelId);
     const surface = targetOption(printer?.surfaces, target?.surfaceId);
-    const nozzle = targetOption(printer?.nozzles, target?.nozzleId);
+    const nozzle = selectedNozzle(target);
     const findPrinter = (event: Event) => this.#printer(model, bed, event);
     const findSurface = (event: Event) => {
       if (!printer || !target) return;

@@ -2,7 +2,7 @@ import { html, nothing } from "lit";
 import type { Setting as Scalar } from "../../import/settings";
 import type { IntentValue } from "../../settings/intent";
 import { PartDialog } from "./part-dialog-host";
-import { formatValue, type ProcessField, unitSuffix } from "./process-fields";
+import { formatValue, type ProcessField, relativeLabel, unitSuffix } from "./process-fields";
 import { inherited, type ProcessTarget } from "./process-scope";
 
 interface Edit {
@@ -15,8 +15,7 @@ interface Edit {
 function hint({ field: { rule, binding }, help }: ProcessField) {
   if (rule.type !== "number") return help;
   const range = `${rule.min}–${rule.max}${unitSuffix(rule.unit)}`;
-  const basis =
-    binding?.relativeTo === "layer-height" ? " of layer height" : binding?.relativeTo ? " of nozzle diameter" : "";
+  const basis = binding?.relativeTo ? ` of ${relativeLabel(binding.relativeTo)}` : "";
   const whole = rule.unit === "count" ? "whole numbers " : "";
   return html`${help} Enter ${whole}${range}${basis}.${binding?.automatic !== undefined ? ` Choose Automatic instead of entering ${binding.automatic}.` : ""}`;
 }
@@ -32,7 +31,7 @@ function input(item: ProcessField, value: Scalar | undefined) {
   if (rule.type === "choice") {
     return html`<select aria-label=${label} class="text-field slicer-page-process-control" name="value" autofocus required>
       ${value === undefined ? html`<option disabled selected value="">Choose…</option>` : nothing}
-      ${rule.choices.map((choice) => html`<option .selected=${value === choice} value=${choice}>${choice}</option>`)}
+      ${rule.choices.filter((choice) => choice !== item.field.binding?.automatic).map((choice) => html`<option .selected=${value === choice} value=${choice}>${choice}</option>`)}
     </select>`;
   }
   return html`<input type="number" name="value" class="text-field slicer-page-process-control" aria-label=${label}

@@ -1,5 +1,6 @@
 import { html, nothing, type TemplateResult } from "lit";
 import type { EditorPlateId } from "../../open/editor-document";
+import type { OpenModel } from "../../open/open-model";
 import type { CompletedSlice } from "../../server/results";
 import type { ServerSlice } from "../../server/slice";
 import { type JobState, serverName } from "../../server/wire";
@@ -9,20 +10,24 @@ export const plateLabel = (number: number) => `Plate ${String(number).padStart(2
 type SliceActionPlate = {
   readonly selected?: { readonly id: EditorPlateId; readonly sourceNumber: number | null } | undefined;
   readonly hasPartEdits?: boolean | undefined;
+  readonly model: Pick<OpenModel, "plans">;
   readonly volume: { readonly pendingOrOutside: boolean };
 };
 
 export function startSliceButton(slice: ServerSlice, context: SliceActionPlate | undefined, focusConsent: () => void) {
-  const plate = context?.selected;
-  if (!slice.choices.entries.length || plate?.sourceNumber == null) return nothing;
-  if (context?.hasPartEdits)
+  if (!context || !slice.choices.entries.length) return nothing;
+  const { selected: plate, model, hasPartEdits } = context;
+  if (plate?.sourceNumber == null) return nothing;
+  if (model.plans.hasDraft(plate.id))
+    return html`<span class="slicer-page-caption" role="status">Reset print edits to use a fixed server profile.</span>`;
+  if (hasPartEdits)
     return html`<span class="slicer-page-caption" role="status">Server slicing isn’t available for this edited plate yet.</span>`;
   const confirm = () => {
     focusConsent();
     slice.confirm(plate.id);
   };
   return html`<button type="button" data-action="primary" data-start-slice
-    ?disabled=${!slice.choices.selected || slice.busy || context?.volume.pendingOrOutside}
+    ?disabled=${!slice.choices.selected || slice.busy || context.volume.pendingOrOutside}
     aria-describedby="slicer-build-volume-status" @click=${confirm}>Slice</button>`;
 }
 

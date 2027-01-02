@@ -52,8 +52,10 @@ You don’t need a connected printer, an internet lookup, or a slicing engine.
 In **Choose a printer**, select a brand to search just its models. Choose
 **All** to search every brand without clearing what you typed.
 A suggested match from the file’s plate size is never chosen automatically.
-Only cataloged parts known to fit appear as choices. Pick **I don’t know**
-if you can’t identify your plate or nozzle.
+Only cataloged parts known to fit appear as replacement parts. **Diameter
+only** uses a nominal size for [editing print settings](help:slicer.print-settings#edit-without-an-engine)
+without assigning a replacement part. Pick **I don’t know** if you can’t
+identify your plate or nozzle size.
 
 The setup applies to the open document. Changing printers clears a plate or
 nozzle that the catalog doesn’t confirm fits the new printer. **Undo** restores

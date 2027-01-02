@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { Blob as NativeBlob } from "node:buffer";
 import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
+import { EDITABLE_PATH } from "../../../import/editable-manifest";
 import { mesh, plate, plateProject } from "../../../open/__tests__/plate-project";
+import { a1, useGeneric } from "../../../profiles/__tests__/generic";
 import { SlicerPage } from "../page";
 import { collars } from "./print-settings-collars";
 import { profileHost } from "./profile-host";
@@ -103,6 +105,110 @@ test("matching settings are staged at the original scope, without matching the g
   expect(model.plans.process("plate1")?.plate).toEqual({ walls: 5 });
   await switchTo(host, "other");
   expect(model.plans.process("plate1")?.plate).toEqual({ walls: 6 });
+});
+
+test("accepting the first profile uses scoped draft edits without replacing unrelated 3MF settings", async () => {
+  const { model, page } = await open(await source());
+  await dialog("Settings from Example.3mf");
+  click("Cancel");
+  useGeneric(model);
+  expect(model.plans.changeDraft("plate1", "global", "walls", 2)).toBe("changed");
+  expect(model.plans.changeDraft("plate1", "plate", "walls", 6)).toBe("changed");
+  await page.updateComplete;
+  click("Use preferred · Example");
+  const preview = await dialog(/^Before using Example/);
+  await waitFor(() => expect(preview.querySelector("[data-profile-differences]")).not.toBeNull());
+  expect(model.plans.read("plate1")?.selection).toBeNull();
+  click("Use this engine");
+  await waitFor(() =>
+    expect(model.plans.process("plate1")).toEqual({ global: { walls: 2, outer: 0.42 }, plate: { walls: 6 } }),
+  );
+  expect(model.plans.read("plate1")?.overrides?.local).toEqual({ i0: { walls: 4 } });
+});
+
+test("changing the diameter never silently rebinds edited values; undo restores the original base", async () => {
+  const { model, page, reads } = await open(await collars());
+  model.setPhysicalTarget(a1);
+  await page.updateComplete;
+  const select = screen.getByRole<HTMLSelectElement>("combobox", { name: "Project filament" });
+  fireEvent.change(select, { target: { value: "pla" } });
+  await page.updateComplete;
+  expect(screen.getByRole("button", { name: "Wall loops" }).textContent).toBe("2");
+  expect(model.plans.changeDraft("plate1", "global", "walls", 3)).toBe("changed");
+  await page.updateComplete;
+  expect(select.disabled).toBe(true);
+  fireEvent.change(select, { target: { value: "petg" } });
+  expect(select.value).toBe("pla");
+  const setup = model.printSetup;
+  model.setPhysicalTarget({ ...a1, nozzleId: "diameter:600" });
+  await page.updateComplete;
+  expect(page.querySelector("[data-no-profile]")).not.toBeNull();
+  expect(page.querySelector("[data-process-field]")).toBeNull();
+  expect(model.printSetup).toEqual(setup);
+  model.command({ type: "undo" });
+  await page.updateComplete;
+  expect(screen.getByRole("button", { name: "Wall loops" }).textContent).toBe("3");
+  expect(reads).toEqual([]);
+});
+
+test("an incompatible engine review cannot change the material, edits or native selection", async () => {
+  const { model, page, reads } = await open(await collars());
+  model.setPhysicalTarget(a1);
+  model.selectMaterial("petg");
+  model.plans.changeDraft("plate1", "plate", "walls", 5);
+  await page.updateComplete;
+  const stamp = model.editStamp;
+  fireEvent.click(await screen.findByRole("button", { name: "Use preferred · Example" }));
+  const preview = await dialog(/^Before using Example/);
+  expect((await within(preview).findByRole("alert")).getAttribute("data-error")).toBe("incompatible");
+  click("Keep editing");
+  expect(model.editStamp).toBe(stamp);
+  expect(model.plans.read("plate1")?.selection).toBeNull();
+  expect(model.plans.draft("plate1")?.plate).toEqual({ walls: 5 });
+  expect(reads).toEqual([]);
+});
+
+test("an unknown saved snapshot preserves the edits but cannot bind to today's matching setup", async () => {
+  const parts = [0, 1, 2].map((item) => ({ item, object: 7, locked: false, source: 0 }));
+  const printSetup = { materialId: "pla", snapshot: "unrecognized release" };
+  const manifest = {
+    version: 1,
+    nextPlate: 2,
+    nextCopy: 1,
+    origins: [{ name: "Original.3mf" }],
+    plates: [{ id: "plate1", name: null, locked: false, plan: null, parts, draftProcess: { walls: 5 } }],
+    physicalTarget: a1,
+    printSetup,
+    draftProcess: { walls: 3 },
+  };
+  const file = await plateProject(mesh(7, ""), "", { [EDITABLE_PATH]: JSON.stringify(manifest) });
+  const { model, page, reads } = await open(file);
+  await screen.findByRole("button", { name: "Use preferred · Example" });
+  expect(page.querySelector("[data-process-field]")).toBeNull();
+  expect(page.querySelector("[data-no-profile]")).not.toBeNull();
+  expect(model.printSetup).toEqual(printSetup);
+  expect(model.plans.draft("plate1")).toEqual({ global: { walls: 3 }, plate: { walls: 5 } });
+  expect(model.plans.changeDraft("plate1", "global", "walls", 2)).toBe("invalid");
+  expect(model.plans.read("plate1")?.selection).toBeNull();
+  expect(model.command({ type: "rename-plate", plate: "plate1", name: "Still editable" })).toBe(true);
+  expect(reads).toEqual([]);
+});
+
+test("review shows changes to inherited width, unsupported overlap and scoped part overrides before acceptance", async () => {
+  const { model, page } = await open(await collars());
+  useGeneric(model);
+  const ref = (await model.items("plate1", 0))?.[0]?.ref;
+  if (!ref) throw new Error("Missing collar");
+  model.plans.changeDraft("plate1", ref, "walls", 4);
+  await page.updateComplete;
+  fireEvent.click(await screen.findByRole("button", { name: "Use preferred · Example" }));
+  const preview = await dialog(/^Before using Example/);
+  await within(preview).findByText("Outer wall width: 0.42 mm becomes Automatic.");
+  expect(within(preview).getByText("Wall overlap: 15% of wall inset · Not applied").isConnected).toBe(true);
+  expect(preview.querySelector('[data-scope="part"] strong')?.textContent).toBe("4");
+  click("Use this engine");
+  await waitFor(() => expect(model.plans.read("plate1")?.overrides?.local).toEqual({ i0: { walls: 4 } }));
+  expect(model.plans.process("plate1")).toEqual({ global: {}, plate: {} });
 });
 
 test("an unsupported region prevents confirmation without discarding the plate or flattening it", async () => {

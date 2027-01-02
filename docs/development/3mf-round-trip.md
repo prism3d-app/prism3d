@@ -565,6 +565,35 @@ copy them into an active namespace based on the generator string.
 
 #### Project and plate process settings
 
+Before choosing an engine, `reviewDraft(model, plate)` requires an exact
+[bundled profile](../../apps/slicer/web/src/profiles/sources.md) for the
+printer ID, nozzle diameter in microns and generic material. A diameter
+choice is not a fitted part. Indexed speeds need an explicit flow variant.
+`printSetup` stores the material ID and the exact serialized three-preset
+snapshot, including origins, parent chains, definitions and release pins.
+Only a fingerprint in the append-only adoption history allows decoding.
+Keep unknown snapshots and their edits opaque on reopen. Never fetch,
+rebind or execute a profile on import.
+
+Resolve a part exception before its plate, Global, then the approved
+process defaults. Zero and false are values. Reset removes only the
+exception. A change that would leave a dependent setting without its
+prerequisite must be corrected before it can be committed. Wall overlap
+is relative to wall inset, not a percent of layer height or nozzle size.
+
+Store sparse `draftProcess` maps on the document and individual plates in
+the editable manifest. Attach part exceptions to the corresponding Core
+build item and rebind them to occurrences on read. Omit empty maps.
+Validate the allowed keys, scalar
+types and authoring bounds on read; those bounds **do not** certify a
+setting for a nozzle or build. Do not turn a draft into a native override
+by matching its key. On first profile selection, compare the draft by
+meaning, role, scope and units, then validate the proposed native settings
+against the exact selection. Review resolved native differences first;
+profile defaults themselves are never promoted to explicit overrides.
+A fixed server profile cannot apply these
+edits; refuse preparation instead of uploading the unedited source.
+
 `plans.process(plate)` returns separate copies of the explicit Global and
 plate values for the plate's exact selection. It returns nothing until a
 selection is made. New plates inherit as soon as they select the same

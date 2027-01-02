@@ -70,6 +70,7 @@ export async function offer(process: string, id = "one", filament = "PLA", nozzl
       native: entry.native,
       rules: engine.settings,
       modelId: "bambu-a1",
+      materialId: filament.toLowerCase(),
       materials: [0],
       preferred: process === "Balanced" && filament === "PLA" && id === "one",
       application: id === "one" ? "Bambu Studio" : "PrusaSlicer",

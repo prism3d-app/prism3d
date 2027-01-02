@@ -1,10 +1,15 @@
 import { ArchiveError } from "@prism3d/shared/archive";
 import { isFlag, isGiven, isList, isRecord, optional, readShape } from "@prism3d/shared/cad/shape";
 import type { RevisionSelection } from "@prism3d/shared/library";
+import { type DraftPart, isPartValues } from "../open/draft-parts";
 import type { EditorPlateId } from "../open/editor-document";
 import type { GlobalProcess, Plan } from "../open/editor-plan";
+import { partIndex } from "../open/part-placements";
 import { isPhysicalTargetSelection } from "../open/physical-target";
+import type { Overrides } from "../open/plate-input";
 import type { PhysicalTargetSelection } from "../physical-target/selection";
+import { isPrintSetup, type PrintSetup } from "../profiles/snapshot";
+import { isDraftValues, validDraftScopes } from "../settings/draft-fields";
 import { isGlobalProcess, readSavedPlan, type SavedPlan } from "./saved-plan";
 import type { Model } from "./settings";
 
@@ -23,11 +28,13 @@ export interface SavedPlate {
   readonly id: EditorPlateId;
   readonly name: string | null;
   readonly locked: boolean;
+  readonly draftProcess?: Overrides["process"];
   readonly parts: readonly {
     readonly item: number;
     readonly object: number;
     readonly locked: boolean;
     readonly source: number;
+    readonly draftProcess?: Overrides["process"];
   }[];
   readonly plan: SavedPlan | null;
 }
@@ -37,18 +44,21 @@ export interface EditableManifest {
   readonly nextPlate: number;
   readonly nextCopy: number;
   readonly physicalTarget?: PhysicalTargetSelection;
+  readonly printSetup?: PrintSetup;
   readonly globalProcess?: GlobalProcess;
+  readonly draftProcess?: Overrides["process"];
   readonly plates: readonly SavedPlate[];
   readonly origins: readonly OriginCredit[];
 }
 
-type RestoredPlate = Omit<SavedPlate, "plan"> & { readonly plan: Plan | null };
+type RestoredPlate = Omit<SavedPlate, "plan"> & {
+  readonly plan: Plan | null;
+  readonly draftParts?: readonly DraftPart[];
+};
 export type RestoredManifest = Omit<EditableManifest, "plates"> & { readonly plates: readonly RestoredPlate[] };
 
 const text = (value: unknown): value is string => typeof value === "string" && value.length <= 4096;
-const index = (value: unknown): value is number =>
-  typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
-const counter = (value: unknown): value is number => index(value) && value > 0 && value <= 0xffffffff;
+const counter = (value: unknown): value is number => partIndex(value) && value > 0 && value <= 0xffffffff;
 
 function only(value: Readonly<Record<string, unknown>>, keys: readonly string[]) {
   return Object.keys(value).every((key) => keys.includes(key));
@@ -82,17 +92,27 @@ function plateId(value: unknown): value is EditorPlateId {
   return typeof value === "string" && /^plate[1-9]\d{0,9}$/.test(value) && counter(Number(value.slice(5)));
 }
 
+const partFields = {
+  item: partIndex,
+  object: isGiven,
+  locked: isFlag,
+  source: partIndex,
+  draftProcess: optional(isPartValues),
+};
+
 function part(value: unknown, items: Map<number, number>, originCount: number): value is SavedPlate["parts"][number] {
-  if (!isRecord(value) || !only(value, ["item", "object", "locked", "source"])) return false;
-  const { item, object, locked, source } = value;
-  return (
-    typeof locked === "boolean" &&
-    index(source) &&
-    source < originCount &&
-    index(item) &&
-    items.get(item) === object &&
-    items.delete(item)
-  );
+  const fields = readShape(value, partFields);
+  if (!fields.ok) return false;
+  const { item, object, source } = fields.value;
+  return source < originCount && items.get(item) === object && items.delete(item);
+}
+
+function restoreDraftParts(parts: SavedPlate["parts"], plate: number) {
+  const draftParts: DraftPart[] = [];
+  for (const { item, draftProcess: values } of parts) {
+    if (values) draftParts.push({ ref: { source: 0, plate, index: item }, values });
+  }
+  return draftParts;
 }
 
 const plateFields = {
@@ -100,6 +120,7 @@ const plateFields = {
   name: (value: unknown): value is string | null =>
     value === null || (typeof value === "string" && value.length <= 256),
   locked: isFlag,
+  draftProcess: optional(isDraftValues),
   parts: isList,
   plan: isGiven,
 };
@@ -112,13 +133,22 @@ function plate(
 ): RestoredPlate | undefined {
   const fields = readShape(value, plateFields);
   if (!fields.ok) return;
-  const { id, name, locked, parts, plan } = fields.value;
+  const { id, name, locked, parts, plan, draftProcess } = fields.value;
   if (parts.length > items.size) return;
   const checked = parts.filter((entry) => part(entry, items, originCount));
   if (checked.length !== parts.length) return;
   const restored = plan === null ? null : readSavedPlan(plan, number, new Set(checked.map(({ item }) => item)));
   if (restored === undefined) return;
-  return { id, name, locked, parts: checked, plan: restored };
+  const draftParts = restoreDraftParts(checked, number);
+  return {
+    id,
+    name,
+    locked,
+    parts: checked,
+    plan: restored,
+    ...(draftProcess && { draftProcess }),
+    ...(draftParts.length && { draftParts }),
+  };
 }
 
 const manifestFields = {
@@ -130,7 +160,9 @@ const manifestFields = {
   nextPlate: counter,
   nextCopy: counter,
   physicalTarget: optional(isPhysicalTargetSelection),
+  printSetup: optional(isPrintSetup),
   globalProcess: optional(isGlobalProcess),
+  draftProcess: optional(isDraftValues),
 };
 
 function restorePlates(plates: readonly unknown[], items: Map<number, number>, origins: number, nextPlate: number) {
@@ -148,9 +180,9 @@ function restorePlates(plates: readonly unknown[], items: Map<number, number>, o
 function decode(value: unknown, items: Map<number, number>): RestoredManifest | undefined {
   const fields = readShape(value, manifestFields);
   if (!fields.ok) return;
-  const { version, origins, nextPlate, nextCopy, physicalTarget, globalProcess } = fields.value;
+  const { version, origins, nextPlate, nextCopy, physicalTarget, globalProcess, draftProcess } = fields.value;
   const plates = restorePlates(fields.value.plates, items, origins.length, nextPlate);
-  if (!plates) return;
+  if (!plates || !validDraftScopes(draftProcess, plates)) return;
   return {
     version,
     plates,
@@ -158,7 +190,9 @@ function decode(value: unknown, items: Map<number, number>): RestoredManifest | 
     nextPlate,
     nextCopy,
     ...(physicalTarget && { physicalTarget }),
+    ...(fields.value.printSetup && { printSetup: fields.value.printSetup }),
     ...(globalProcess && { globalProcess }),
+    ...(draftProcess && { draftProcess }),
   };
 }
 

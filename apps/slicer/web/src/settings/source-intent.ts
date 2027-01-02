@@ -1,10 +1,13 @@
 import type { ForeignRow, ForeignSettings } from "../import/foreign";
 import type { Setting } from "../import/settings";
+import { isPartKey } from "../open/draft-parts";
 import type { Overrides } from "../open/plate-input";
 import type { ProfileOffer } from "../profiles/offers";
+import { draftFields } from "./draft-fields";
 import { accepts, decode, describeFields, type Field, type IntentValue } from "./intent";
 
 export interface ScopedIntent {
+  readonly source: "file" | "draft" | "native";
   readonly scope: "global" | "plate" | "part" | "region";
   readonly id?: string;
   readonly name?: string;
@@ -78,6 +81,7 @@ function scope(id: string | undefined, plate: boolean): ScopedIntent["scope"] {
 function fromFile({ key, value, id, name, plate }: ForeignRow): ScopedIntent {
   const parsed = meaning(key, value);
   return {
+    source: "file",
     scope: scope(id, plate !== undefined),
     key,
     original: value,
@@ -91,7 +95,7 @@ export function foreignIntents(source: ForeignSettings, plate: number) {
   return source.rows.filter((row) => row.plate === undefined || row.plate === plate).map(fromFile);
 }
 
-function nativeField(fields: readonly Field[], key: string) {
+function boundField(fields: readonly Field[], key: string) {
   const matches = fields.filter(({ rule }) => rule.scope === "process" && rule.key === key);
   const [field] = matches;
   if (matches.length !== 1 || !field?.binding) return;
@@ -101,23 +105,42 @@ function nativeField(fields: readonly Field[], key: string) {
   return field;
 }
 
-function nativeValues(fields: readonly Field[], values: Overrides["process"], plate: boolean, id?: string) {
+function boundValues(
+  source: "draft" | "native",
+  fields: readonly Field[],
+  values: Overrides["process"],
+  plate: boolean,
+  id?: string,
+) {
   return Object.entries(values).map(([key, original]): ScopedIntent => {
-    const at = { scope: scope(id, plate), key, original, ...(id && { id }) };
-    const field = nativeField(fields, key);
-    if (!field?.binding || !accepts(field.rule, original)) return at;
+    const at = { source, scope: scope(id, plate), key, original, ...(id && { id }) };
+    const field = boundField(fields, key);
+    if (!field?.binding) return at;
     const { meaning, role, local } = field.binding;
-    if (id && !local) return at;
+    if (id && !(source === "draft" ? isPartKey(key) : local)) return at;
+    if (!accepts(field.rule, original)) return { ...at, meaning, role };
     return { ...at, meaning, role, value: decode(field, original) };
   });
+}
+
+export function draftIntents(
+  global: Overrides["process"],
+  plate: Overrides["process"],
+  local: Overrides["local"] = {},
+) {
+  return [
+    ...boundValues("draft", draftFields, global, false),
+    ...boundValues("draft", draftFields, plate, true),
+    ...Object.entries(local).flatMap(([id, values]) => boundValues("draft", draftFields, values, true, id)),
+  ];
 }
 
 /** Never turn inherited values into overrides, or copy a machine/filament instruction as process intent. */
 export function nativeIntents(offer: ProfileOffer | undefined, global: Overrides["process"], overrides: Overrides) {
   const fields = describeFields(offer?.rules ?? [], offer?.fields ?? []);
   return [
-    ...nativeValues(fields, global, false),
-    ...nativeValues(fields, overrides.process, true),
-    ...Object.entries(overrides.local).flatMap(([id, values]) => nativeValues(fields, values, true, id)),
+    ...boundValues("native", fields, global, false),
+    ...boundValues("native", fields, overrides.process, true),
+    ...Object.entries(overrides.local).flatMap(([id, values]) => boundValues("native", fields, values, true, id)),
   ];
 }

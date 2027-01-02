@@ -5,9 +5,16 @@ import { ownerSandbox, restrictToOwner, test } from "./owner-session";
 import { expectLogin, expectUnauthorized, holdsPasskeys, submitWithCode } from "./sign-in";
 import { checkBrowserEngines } from "./slicer-browser-engines";
 import { checkPinnedRecovery } from "./slicer-pinned-recovery";
+import { checkMissingNozzle, checkProfileDefaults } from "./slicer-profile-defaults";
 
 const path = "/api/slicer/browser-engines";
 const editor = "/workspace/slicer";
+
+test("stock Workspace keeps offline print settings through editable 3MF reopen and reset", ({ page }) =>
+  checkProfileDefaults(page));
+
+test("stock Workspace withholds offline print settings until a nozzle is chosen", ({ page }) =>
+  checkMissingNozzle(page));
 
 test("Workspace loads only explicitly selected browser engines from the installed Slicer", ({ page }) =>
   checkBrowserEngines(page));

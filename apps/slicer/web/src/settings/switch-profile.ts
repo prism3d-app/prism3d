@@ -9,6 +9,8 @@ import type { ProcessProjection } from "../open/editor-process";
 import type { ProfileRequest } from "../open/editor-profile";
 import type { OpenModel } from "../open/open-model";
 import type { Overrides } from "../open/plate-input";
+import type { ProfileOffer } from "../profiles/offers";
+import { reviewDraft } from "./draft-process";
 
 type Choices = Extract<EngineChoices, { status: "ready" }>;
 type Access = Extract<Awaited<ReturnType<typeof authorize>>, { status: "ready" }>;
@@ -165,6 +167,51 @@ function proposal(model: OpenModel, plate: EditorPlateId, edit: ProfileRequest, 
   // Inspect the saved pin in place, with no proposed plan or history entry.
   const projection = model.plans.process(plate);
   return projection ? { projection, commit: undefined } : refused("selection");
+}
+
+function compatibleSetup(draft: NonNullable<ReturnType<typeof reviewDraft>>, offer: ProfileOffer) {
+  const { match } = draft.profile.base;
+  return (
+    match.printerId === offer.modelId &&
+    match.materialId === offer.materialId &&
+    match.nozzleMicrons === offer.native.target.nozzleMicrons &&
+    offer.selection.slots === 1
+  );
+}
+
+/** Stage the same sparse edits as Apply, but resolve the adapter's own inherited values before confirmation. */
+export async function previewDestination(
+  model: OpenModel,
+  plate: EditorPlateId,
+  choices: Choices,
+  request: ProfileRequest,
+  offer: ProfileOffer,
+  cancel: AbortSignal,
+) {
+  const draft = reviewDraft(model, plate);
+  if (!draft || !compatibleSetup(draft, offer)) return refused("incompatible");
+  const target = await authorize(model, choices, request.selection);
+  if (target.status === "refused") return target;
+  const staged = proposal(model, plate, request, target, false);
+  if ("reason" in staged) return staged;
+  const { grant, lifetime, entry } = target;
+  const checked = await entry.review(
+    model.plans,
+    plate,
+    {
+      lifetime,
+      cancel,
+      availability: choices.availability,
+      source: grant.source,
+      timeoutMs: grant.timeoutMs,
+      projection: staged.projection,
+    },
+    offer,
+  );
+  if (checked.status === "refused") return checked;
+  const current = () => draft.current() && target.current() && checked.current();
+  if (!current()) return refused("stale");
+  return { status: "ready", draft, checked, current } as const;
 }
 
 async function commitProfile(

@@ -4,7 +4,7 @@ import type { ForeignRow } from "../../import/foreign";
 import { description } from "../../local/__tests__/metadata";
 import type { ProfileOffer } from "../../profiles/offers";
 import type { Binding } from "../intent";
-import { foreignIntents, nativeIntents } from "../source-intent";
+import { draftIntents, foreignIntents, nativeIntents } from "../source-intent";
 import { translate } from "../translation";
 
 const width: Binding = {
@@ -45,6 +45,21 @@ const process = { key: "wall_loops", value: "3" };
 const outer = { key: "outer_wall_line_width", value: "0.42" };
 const region = { ...outer, plate: 4, id: "i3.p0.f12" };
 
+test("draft fields bind by meaning, role and unit, never by the spelling of a native key", () => {
+  const fields: Binding[] = [
+    ...target.fields,
+    { ...walls, key: "height", meaning: "layer-height", role: "first", unit: "mm" },
+    { ...walls, key: "fill", meaning: "density", role: "sparse", unit: "percent" },
+  ];
+  const rules = [...(target.rules ?? []), numeric("height", "mm"), numeric("fill", "percent", 100)];
+  const rows = draftIntents({ height: 0.2, walls: 4, width: 0.42 }, { density: 35, walls: "3" });
+  const result = translate(rows, { ...target, fields, rules });
+  expect(result.translated.global).toEqual({ shells: 4, external: 0.42 });
+  expect(result.translated.plate).toEqual({ fill: 35 });
+  expect(result.comparisons[0]).toMatchObject({ key: "height", outcome: "unsupported", original: 0.2 });
+  expect(result.comparisons.at(-1)).toMatchObject({ key: "walls", outcome: "invalid", original: "3" });
+});
+
 test("fixed width and sparse exceptions stay on the source plate, part and exact volume", () => {
   const rows = file([
     outer,
@@ -55,7 +70,7 @@ test("fixed width and sparse exceptions stay on the source plate, part and exact
     region,
     { key: "scarf_joint_seam", value: "contour" },
   ]);
-  const checked = translate(rows, target, false);
+  const checked = translate(rows, target);
   expect(checked.blocked).toBe(false);
   expect(checked.translated).toMatchObject({
     global: { external: 0.42, shells: 3 },
@@ -63,18 +78,20 @@ test("fixed width and sparse exceptions stay on the source plate, part and exact
     local: { i3: { shells: 4 }, "i3.p0.f12": { external: 0.42 } },
   });
   expect(checked.comparisons.at(-1)).toMatchObject({ original: "contour", outcome: "unsupported" });
-  expect(translate(rows, target, true).translated.global).toEqual({});
+  const reset = translate(rows, target, {});
+  expect(reset.translated.global).toEqual({});
+  expect(reset.comparisons[0]).toMatchObject({ outcome: "existing", existing: null });
 });
 
 test("only a reviewed matching reference permits percentages; absolute and automatic stay distinct", () => {
   const fields: Binding[] = [{ ...width, unit: "%", relativeTo: "layer-height" }];
   const relative = { ...target, fields, rules: [numeric("external", "%", 300)] };
   const nozzle = file([{ ...outer, value: "100%" }]);
-  expect(translate(nozzle, relative, false).comparisons[0]?.outcome).toBe("mode");
-  expect(translate(nozzle, relative, false).translated.global).toEqual({});
+  expect(translate(nozzle, relative).comparisons[0]?.outcome).toBe("mode");
+  expect(translate(nozzle, relative).translated.global).toEqual({});
   const layer = file([{ key: "external_perimeter_extrusion_width", value: "100%" }]);
-  expect(translate(layer, relative, false).translated.global).toEqual({ external: 100 });
-  expect(translate(file([{ ...outer, value: 0 }]), target, false).comparisons[0]?.outcome).toBe("mode");
+  expect(translate(layer, relative).translated.global).toEqual({ external: 100 });
+  expect(translate(file([{ ...outer, value: 0 }]), target).comparisons[0]?.outcome).toBe("mode");
   const original = nativeIntents(
     target,
     { external: 0 },
@@ -87,7 +104,7 @@ test("only a reviewed matching reference permits percentages; absolute and autom
     },
   );
   expect(original[0]?.value).toEqual({ mode: "automatic" });
-  expect(translate(original, relative, false).translated.global).toEqual({ external: 0 });
+  expect(translate(original, relative).translated.global).toEqual({ external: 0 });
 });
 
 test("missing region support blocks rather than flattening, guessing or widening scope", () => {
@@ -100,7 +117,7 @@ test("missing region support blocks rather than flattening, guessing or widening
     unit: "mm",
   };
   for (const fields of [[], [plateOnly], [{ ...width, role: "general" }], [width, width]]) {
-    const result = translate(rows, { ...target, fields }, false);
+    const result = translate(rows, { ...target, fields });
     expect(result.blocked).toBe(true);
     expect(result.translated).toMatchObject({ global: {}, plate: {}, local: {} });
   }
@@ -118,7 +135,7 @@ test("density is an absolute percentage, not a width relative to a nozzle or lay
     { key: "top_solid_layers", value: "4" },
     { key: "bottom_shell_layers", value: "3" },
   ]);
-  expect(translate(rows, { ...target, fields, rules }, false).translated).toMatchObject({
+  expect(translate(rows, { ...target, fields, rules }).translated).toMatchObject({
     global: { cap: 4, base: 3 },
     local: { "i3.p0.f12": { infill: 35 } },
   });
@@ -133,7 +150,7 @@ test("ambiguous aliases, invalid values and unreviewed keys cannot win by order 
     { key: "layer_height", value: "0.12" },
     { ...process, plate: 4, value: "2.5" },
   ]);
-  const result = translate(rows, target, false);
+  const result = translate(rows, target);
   expect(result.comparisons.map((row) => row.outcome)).toEqual([
     "ambiguous",
     "ambiguous",
@@ -148,5 +165,5 @@ test("ambiguous aliases, invalid values and unreviewed keys cannot win by order 
     fields: [walls, { ...walls, key: "copy" }],
     rules: [...(target.rules ?? []), numeric("copy", "count", 8)],
   };
-  expect(translate(file([process]), duplicate, false).comparisons[0]?.outcome).toBe("ambiguous");
+  expect(translate(file([process]), duplicate).comparisons[0]?.outcome).toBe("ambiguous");
 });

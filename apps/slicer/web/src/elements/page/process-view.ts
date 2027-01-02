@@ -126,15 +126,16 @@ export class ProcessView {
     })}</div>`;
   }
 
-  #blocked(item: ProcessField, fields: readonly ProcessField[]) {
+  #blocked(item: ProcessField, fields: readonly ProcessField[], review: Review) {
     const requires = item.field.rule.requires;
     const controller = fields.find(({ field }) => field.rule.key === requires?.key);
+    const automatic = "profile" in review && item.field.binding?.automatic !== undefined;
     return html`<div class="slicer-page-process-row">
       <span class="slicer-page-process-label">${item.label}</span>
       ${
         controller && requires
           ? html`<button type="button" class="slicer-page-dependency" data-process-field=${item.field.rule.key}
-        @click=${() => this.#reveal(controller)}>Requires ${controller.label}: ${formatValue({ mode: "explicit", value: requires.equals, unit: null })}</button>`
+        @click=${() => this.#reveal(controller)}>${automatic ? "Automatic · " : nothing}Requires ${controller.label}: ${formatValue({ mode: "explicit", value: requires.equals, unit: null })}</button>`
           : html`<span tabindex="-1" data-process-field=${item.field.rule.key}>Unavailable</span>`
       }
     </div>`;
@@ -153,7 +154,7 @@ export class ProcessView {
     const { target, readOnly } = content;
     const { fields } = target;
     const answer = resolveField(target.values, item);
-    if (answer.status === "refused") return this.#blocked(item, fields);
+    if (answer.status === "refused") return this.#blocked(item, fields, content.review);
     const key = item.field.rule.key;
     const source = answer.effective?.source ?? "profile";
     const effective = answer.effective?.value;

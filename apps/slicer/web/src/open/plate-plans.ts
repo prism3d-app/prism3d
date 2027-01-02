@@ -1,11 +1,15 @@
 import type { SavedRevision } from "@prism3d/shared/library";
 import type { BrowserSelection } from "@prism3d/shared/runtime";
+import type { Setting } from "../import/settings";
 import type { ValidationVolume } from "../physical-target/reference-volume";
 import { newId } from "../server/wire";
+import { draftLocal, draftPart } from "./draft-parts";
 import type { EditorDocument, EditorPlateId } from "./editor-document";
+import { activeDraft, type DraftEdit } from "./editor-draft";
 import { emptyPlan, selectionKey } from "./editor-plan";
 import type { ProcessEdit, ProcessProjection } from "./editor-process";
 import type { ProfileEdit } from "./editor-profile";
+import type { PartRef } from "./part-membership";
 import {
   type Input,
   type Issue,
@@ -14,6 +18,8 @@ import {
   type Overrides,
   type PlateEdits,
   type Projection,
+  type SettingKey,
+  unsupportedSetting,
 } from "./plate-input";
 import { knownProfile, native } from "./profile-namespace";
 
@@ -32,29 +38,8 @@ interface Adapter<T> {
   readonly selection: Selection;
   readonly volume?: ValidationVolume | null;
   readonly limits: Limits;
-  readonly settings: readonly { readonly scope: "machine" | "process" | "filament"; readonly key: string }[];
+  readonly settings: readonly SettingKey[];
   validate(input: Input, overrides: Overrides, signal: AbortSignal): Promise<{ status: "ready"; checked: T } | Refusal>;
-}
-
-// Imitating native profile resolution here would give the editor and SDK different precedence rules.
-// Check only declared keys and scopes; let SDK validation decide types, ranges and dependencies.
-function unsupported(overrides: Overrides, settings: Adapter<unknown>["settings"]) {
-  const allowed = new Set(settings.map(({ scope, key }) => `${scope}.${key}`));
-  const unknown = (scope: string, values: Overrides["process"]) =>
-    Object.keys(values).find((name) => !allowed.has(`${scope}.${name}`));
-  for (const scope of ["machine", "process"] as const) {
-    const name = unknown(scope, overrides[scope]);
-    if (name !== undefined) return `${scope}.${name}`;
-  }
-  for (const [slot, values] of overrides.filaments.entries()) {
-    const name = unknown("filament", values);
-    if (name !== undefined) return `filaments.${slot}.${name}`;
-  }
-  for (const [id, values] of Object.entries(overrides.local)) {
-    const name = unknown("process", values);
-    if (name !== undefined) return `${id}.${name}`;
-  }
-  return undefined;
 }
 
 function refused(reason: Refusal["reason"]): Refusal {
@@ -104,6 +89,22 @@ export class PlatePlans {
     return !!this.document.read(plate)?.plan;
   }
 
+  draft(plate: EditorPlateId) {
+    const entry = this.document.read(plate);
+    if (!entry) return;
+    return structuredClone({ global: this.document.draftProcess, plate: entry.draftProcess ?? {} });
+  }
+
+  hasDraft(plate: EditorPlateId) {
+    return activeDraft(this.document.read(plate), this.document.draftProcess);
+  }
+
+  draftPart = (plate: EditorPlateId, ref: PartRef) => draftPart(this.document.read(plate), ref);
+  draftLocal = (plate: EditorPlateId) => draftLocal(this.document.read(plate), this.document.plainSource);
+  changeDraft(plate: EditorPlateId, scope: DraftEdit["scope"], key: string, value: Setting | null) {
+    return this.document.changeDraft({ plate, scope, key, value });
+  }
+
   /** Covers work before preparation and refusals that have no prepared result. */
   untilEdited(plate: EditorPlateId) {
     return this.document.untilEdited(plate);
@@ -151,7 +152,7 @@ export class PlatePlans {
     const global = projection?.global ?? this.document.globalProcess(selectionKey(plan.selection));
     const plateEdits = projection?.plate ?? explicit.process;
     const overrides = { ...explicit, process: { ...global, ...plateEdits } };
-    const at = unsupported(overrides, adapter.settings);
+    const at = unsupportedSetting(overrides, adapter.settings);
     if (at) return { ...refused("settings"), at };
     return {
       status: "selected" as const,
