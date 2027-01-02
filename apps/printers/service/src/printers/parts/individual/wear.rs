@@ -6,13 +6,15 @@ pub(crate) use abrasive::run as reconcile_abrasive_wear;
 #[cfg(test)]
 pub(in crate::printers::parts) use abrasive::{Reconciled, reconcile_one};
 
-use sea_query::{Expr, ExprTrait, Func, Query, SelectStatement};
-use serde::Serialize;
+use sea_query::{Expr, ExprTrait, Func, JoinType, Query, SelectStatement};
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::database::{Transaction, query_tx};
 use crate::printers::status::{NozzlePath, NozzlePlan, PrinterStatus};
 use crate::printers::usage::ClosedUsage;
+
+use super::PARTS;
 
 const WEAR: &str = "printer_part_print_wear";
 
@@ -100,8 +102,16 @@ pub(in crate::printers) async fn close(
         1,
     )
     .finally(Expr::val(None::<i32>));
+    // Closing and correcting a fitted part take the same printer lock. Its
+    // revision marks which completed jobs postdate a manual wear baseline.
+    let revision = Query::select()
+        .column("revision")
+        .from(PARTS)
+        .and_where(Expr::col("id").equals((WEAR, "part_id")))
+        .take();
     let statement = Query::update()
         .table(WEAR)
+        .value("closed_revision", Expr::from(revision))
         .value("print_ms", print_ms)
         .value("prints", prints)
         .value(
@@ -125,6 +135,7 @@ fn stayed_fitted() -> Expr {
         .and_where(Expr::col("part_id").equals((WEAR, "part_id")))
         .and_where(Expr::col("part_revision").gt(Expr::col((WEAR, "opening_revision"))))
         .and_where(Expr::col("catalog_change").is_null())
+        .and_where(Expr::col("wear_change").is_null())
         .take();
     Expr::exists(moved).not()
 }
@@ -167,38 +178,92 @@ fn fits_path(job: Uuid, path: NozzlePath) -> Expr {
     }
 }
 
-#[derive(Serialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::FromRow)]
+#[serde(deny_unknown_fields)]
 pub(super) struct Totals {
+    #[serde(deserialize_with = "Deserialize::deserialize")]
     pub print_ms: Option<i64>,
+    #[serde(deserialize_with = "Deserialize::deserialize")]
     pub prints: Option<i64>,
+    #[serde(deserialize_with = "Deserialize::deserialize")]
     pub planned_filament_mg: Option<i64>,
+    #[serde(deserialize_with = "Deserialize::deserialize")]
     pub planned_abrasive_filament_mm: Option<i64>,
 }
 
-pub(super) const TOTAL_COLUMNS: [&str; 4] = [
-    "print_ms",
-    "prints",
-    "planned_filament_mg",
-    "planned_abrasive_filament_mm",
+pub(super) const WEAR_COLUMNS: [(&str, &str); 4] = [
+    ("print_ms", "wear_print_ms"),
+    ("prints", "wear_prints"),
+    ("planned_filament_mg", "wear_planned_filament_mg"),
+    (
+        "planned_abrasive_filament_mm",
+        "wear_planned_abrasive_filament_mm",
+    ),
 ];
 
-fn aggregate() -> SelectStatement {
+impl Totals {
+    pub(super) fn values(self) -> [Option<i64>; 4] {
+        [
+            self.print_ms,
+            self.prints,
+            self.planned_filament_mg,
+            self.planned_abrasive_filament_mm,
+        ]
+    }
+}
+
+fn grouped(part: Option<Uuid>) -> SelectStatement {
     let mut query = Query::select();
-    query.from(WEAR);
-    for column in TOTAL_COLUMNS {
+    query
+        .column((WEAR, "part_id"))
+        .from(WEAR)
+        .join_as(
+            JoinType::InnerJoin,
+            PARTS,
+            "fitting",
+            Expr::col(("fitting", "id")).equals((WEAR, "part_id")),
+        )
+        .and_where(
+            Expr::col(("fitting", "wear_revision"))
+                .is_null()
+                .or(Expr::col("closed_revision").gte(Expr::col(("fitting", "wear_revision")))),
+        )
+        .group_by_col((WEAR, "part_id"));
+    if let Some(part) = part {
+        query.and_where(Expr::col((WEAR, "part_id")).eq(part));
+    }
+    for (column, _) in WEAR_COLUMNS {
         query.expr_as(
-            Expr::from(Func::sum(Expr::col(column))).cast_as("bigint"),
+            Expr::from(Func::sum(Expr::col((WEAR, column)))).cast_as("bigint"),
             column,
         );
     }
     query
 }
 
-pub(super) fn grouped_totals() -> SelectStatement {
-    aggregate().column("part_id").group_by_col("part_id").take()
+pub(super) fn with_totals(select: &mut SelectStatement, part: Option<Uuid>) {
+    select.join_subquery(
+        JoinType::LeftJoin,
+        grouped(part),
+        "wear",
+        Expr::col(("wear", "part_id")).equals((PARTS, "id")),
+    );
+    for (column, baseline) in WEAR_COLUMNS {
+        let since = Expr::col(("wear", column));
+        let baseline = Expr::col((PARTS, baseline));
+        select.expr_as(
+            Expr::case(baseline.clone().is_null(), since.clone())
+                .finally(baseline.add(Func::coalesce([since, Expr::val(0_i64)]))),
+            column,
+        );
+    }
 }
 
 pub(super) async fn totals(tx: &mut Transaction<'_>, part: Uuid) -> sqlx::Result<Totals> {
-    let statement = aggregate().and_where(Expr::col("part_id").eq(part)).take();
+    let mut statement = Query::select()
+        .from(PARTS)
+        .and_where(Expr::col((PARTS, "id")).eq(part))
+        .take();
+    with_totals(&mut statement, Some(part));
     query_tx!(tx, statement, query_as_with, fetch_one)
 }

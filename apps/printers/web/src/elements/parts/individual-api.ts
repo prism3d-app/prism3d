@@ -27,6 +27,7 @@ const part = z.object({
   id: z.string(),
   revision: z.int(),
   place,
+  worn: z.boolean(),
   details: z.object({
     name: z.string(),
     kind: z.enum(["nozzle", "plate", "hotend", "toolhead", "extruder", "material_system", "add_on", "other"]),
@@ -66,6 +67,12 @@ const detail = z.object({
             catalog_size: z.nullable(z.string()),
           }),
           z.object({ kind: z.literal("unlinked") }),
+        ]),
+      ),
+      wear_change: z.optional(
+        z.discriminatedUnion("kind", [
+          z.object({ kind: z.literal("marked_worn") }),
+          z.object({ kind: z.literal("corrected"), previous: wear, totals: wear }),
         ]),
       ),
     }),
@@ -128,6 +135,28 @@ export const partRefusals: Readonly<Partial<Record<number, Exclude<MoveResult, "
   404: "changed",
   409: "changed",
   422: "invalid",
+};
+
+type WearChange = { kind: "mark_worn" } | { kind: "correct"; expected: PartWear; totals: PartWear };
+export type WearWrite = WearChange & { id: string; revision: number };
+export type WearResult = "saved" | Exclude<MoveResult, "moved">;
+
+export const changeWear: Mutation<WearWrite, WearResult> = {
+  owner,
+  transient: true,
+  record: ({ id }) => detailKey(id),
+  async write({ id, ...body }, { request }) {
+    const response = await request(`${detailPath(id)}/wear`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    return response.ok ? "saved" : (partRefusals[response.status] ?? "unconfirmed");
+  },
+  effects(result, { id }, cache) {
+    if (result === "no_access") cache.replace(individualDetail(id), { status: "no_access" });
+    else if (result !== "invalid") cache.invalidate(listKey);
+  },
 };
 
 export const moveIndividualPart: Mutation<Move, MoveResult> = {

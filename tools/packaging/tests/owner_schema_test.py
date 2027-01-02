@@ -67,7 +67,7 @@ class Schema(unittest.TestCase):
         for history in (first, first + f"2|f|{'b' * 96}\n"):
             self.assertEqual(check_history("slicer", history), [Problem(Rule.HISTORY, "slicer")])
 
-    def test_machines_requires_all_migrations_through_part_print_wear(self) -> None:
+    def test_machines_requires_all_migrations_through_part_wear_adjustments(self) -> None:
         checksum = "a" * 96
         old = "".join(f"{version}|t|{checksum}\n" for version in range(1, 10))
         jobs = old + f"10|t|{checksum}\n"
@@ -97,9 +97,10 @@ class Schema(unittest.TestCase):
         supplies = individual + f"23|t|{checksum}\n"
         catalog = supplies + f"24|t|{checksum}\n"
         duration = catalog + f"25|t|{checksum}\n"
-        for history in (supplies, catalog, duration, duration + f"26|f|{checksum}\n"):
+        print_wear = duration + f"26|t|{checksum}\n"
+        for history in (supplies, catalog, duration, print_wear, print_wear + f"27|f|{checksum}\n"):
             self.assertEqual(check_history("machines", history), [Problem(Rule.HISTORY, "machines")])
-        self.assertEqual(check_history("machines", duration + f"26|t|{checksum}\n"), [])
+        self.assertEqual(check_history("machines", print_wear + f"27|t|{checksum}\n"), [])
 
     def test_machines_requires_the_history_power_and_job_alert_tables(self) -> None:
         for table in (

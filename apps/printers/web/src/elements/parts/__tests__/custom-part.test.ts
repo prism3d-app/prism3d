@@ -43,6 +43,7 @@ function rememberedPart(capture: (draft: Record<string, unknown>) => void = () =
       part = {
         id,
         revision: 1,
+        worn: false,
         details: { ...optional, ...draft.details, code: "PART-CODE" },
         place: draft.place,
         return_shelf: draft.place.kind === "shelf" ? draft.place.name : null,

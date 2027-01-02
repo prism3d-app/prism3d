@@ -6,7 +6,7 @@ import { catalogFacts, catalogFit, catalogTitle, reference } from "./catalog-fac
 import type { IndividualDetail, IndividualPart, ListedPart, Place, PrinterOption } from "./individual-api";
 import { partKinds } from "./part-kinds";
 import { fitLabel } from "./presentation";
-import { wearCard, wearSummary } from "./wear-view";
+import { type WearActions, wearCard, wearChanges, wearSummary } from "./wear-view";
 
 export function placeLabel(place: Place, printers: readonly PrinterOption[]): string {
   switch (place.kind) {
@@ -30,8 +30,9 @@ export function samePlace(left: Place, right: Place) {
 }
 
 export function lastShelf(detail: IndividualDetail) {
-  return detail.history.find(({ destination, catalog_change }) => !catalog_change && destination.kind === "shelf")
-    ?.destination;
+  return detail.history.find(
+    ({ destination, catalog_change, wear_change }) => !catalog_change && !wear_change && destination.kind === "shelf",
+  )?.destination;
 }
 
 export function refersToPrinter(parts: readonly IndividualPart[], detail: IndividualDetail | undefined) {
@@ -49,15 +50,17 @@ export function individualList(
   printers: readonly PrinterOption[],
   models: readonly Model[],
   open: (id: string) => void,
+  label = "Individual parts",
 ) {
-  return html`<section class="printers-parts-card" aria-label="Individual parts">
+  return html`<section class="printers-parts-card" aria-label=${label}>
+    ${label === "Worn parts" ? html`<h2 class="printers-parts-title">${label}</h2>` : nothing}
     ${
       parts.length
         ? html`<ul class="printers-parts-list" role="list">
           ${repeat(
             parts,
             ({ id }) => id,
-            ({ id, details, place, wear }) => html`<li>
+            ({ id, details, place, wear, worn }) => html`<li>
               <button type="button" class="printers-parts-row printers-parts-individual-row printers-parts-wear-row" data-part=${id} @click=${() => open(id)}>
                 <span class="printers-parts-item-label">
                   <span class="printers-parts-name">${details.name}</span>
@@ -66,7 +69,7 @@ export function individualList(
                     models,
                   )}</span>
                 </span>
-                ${wearSummary(details.kind, wear)}
+                ${wearSummary(details.kind, wear, worn)}
                 <span class="printers-parts-arrow" aria-hidden="true">›</span>
               </button>
             </li>`,
@@ -122,6 +125,8 @@ export function partAuthors(detail: IndividualDetail | undefined) {
 }
 
 function historyLabel(entry: History, printers: readonly PrinterOption[]) {
+  if (entry.wear_change?.kind === "marked_worn") return "Marked as worn";
+  if (entry.wear_change?.kind === "corrected") return "Corrected wear totals";
   const change = entry.catalog_change;
   if (change?.kind === "linked") {
     const part = catalogParts.get(change.catalog_entry);
@@ -173,14 +178,15 @@ function eventDate(entry: History, addedOn: string | null) {
 }
 
 export function individualCards(
-  { part: { details, place }, history, wear }: IndividualDetail,
+  { part: { details, place, worn }, history, wear }: IndividualDetail,
   printers: readonly PrinterOption[],
   models: readonly Model[],
   author: (entry: History["actor"]) => string,
   move: (() => void) | undefined,
   changeCatalog: (() => void) | undefined,
+  wearActions: WearActions | undefined,
 ) {
-  const latest = history.find(({ catalog_change }) => !catalog_change);
+  const latest = history.find(({ catalog_change, wear_change }) => !catalog_change && !wear_change);
   const purchase = details.purchase;
   return html`<div class="printers-parts-detail-layout">
     <div class="printers-parts-detail-main">
@@ -202,7 +208,7 @@ export function individualCards(
             : nothing
         }
       </section>
-      ${wearCard(details.kind, wear)}
+      ${wearCard(details.kind, wear, worn, wearActions)}
       ${facts("Upkeep", [], "No upkeep tasks yet.")}
       <section class="printers-parts-card" aria-label="History">
         <h2 class="printers-parts-title">History</h2>
@@ -212,6 +218,11 @@ export function individualCards(
             ({ part_revision }) => part_revision,
             (entry) => html`<li class="printers-parts-movement">
               <span>${historyLabel(entry, printers)}</span>
+              ${
+                entry.wear_change?.kind === "corrected"
+                  ? html`<span class="printers-parts-hint">${wearChanges(details.kind, entry.wear_change.previous, entry.wear_change.totals)}</span>`
+                  : nothing
+              }
               <span class="printers-parts-hint">${eventDate(entry, details.added_on)} · ${author(entry.actor)}</span>
             </li>`,
           )}

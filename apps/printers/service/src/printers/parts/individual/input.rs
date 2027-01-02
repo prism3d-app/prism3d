@@ -14,7 +14,7 @@ const MAX_QUANTITY: i32 = 50;
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
-enum Kind {
+pub(super) enum Kind {
     Nozzle,
     Plate,
     Hotend,
@@ -28,7 +28,7 @@ enum Kind {
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Details {
-    kind: Kind,
+    pub(super) kind: Kind,
     pub(super) name: String,
     catalog_entry: Option<String>,
     catalog_size: Option<String>,

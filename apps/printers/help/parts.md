@@ -27,6 +27,14 @@ Nozzle filament weight and abrasive filament length are slicer estimates, not me
 Prism3D only counts abrasive length when it can link the material to the nozzle used on the job.
 A mixed print may contribute just its known abrasive feeds.
 
+Choose **Mark as worn** to flag a part without moving or retiring it. The part is marked
+**Worn** in **Parts** and appears under **Needs attention** until retired. Moving it to a shelf
+does not clear that flag.
+
+If the part was used before you tracked it, or a total is wrong, choose **Correct** on the Wear card.
+Enter the totals you know and leave unknown values blank. Later completed jobs add to these
+totals; Prism3D doesn't rewrite its earlier job records. Both actions are recorded in **History**.
+
 ## Add parts from the hardware catalog
 
 Open **Parts → Add part → A part from the catalog**. Search by brand, kind, name, or size.

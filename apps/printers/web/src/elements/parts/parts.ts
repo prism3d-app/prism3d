@@ -65,7 +65,7 @@ class Parts extends LitElement {
       this.resetVisit();
     }
     this.resources.show(runtime, this.itemId);
-    this.individual.observe(runtime, this.section === "parts");
+    this.individual.observe(runtime, this.section);
     if (this.pendingInvoice && readyData(this.resources.inventory.value)) {
       this.pendingInvoice = false;
       this.invoices.openInvoice();
@@ -132,7 +132,7 @@ class Parts extends LitElement {
 
   private chooseSection = (section: Section) => {
     if (this.section === section) return;
-    this.individual.reset();
+    this.individual.reset(false);
     this.invoices.reset();
     this.catalog.reset();
     this.section = section;
@@ -146,6 +146,11 @@ class Parts extends LitElement {
     if (this.section === "parts") this.chooseSection("supplies");
     this.pendingInvoice = true;
     this.requestUpdate();
+  };
+
+  private openWorn = (id: string) => {
+    this.chooseSection("parts");
+    this.individual.openFromAttention(id);
   };
 
   private tabs(count: number | undefined, canAddSupply: boolean) {
@@ -194,8 +199,9 @@ class Parts extends LitElement {
     const read = this.resources.inventory.value;
     const inventory = readyData(read);
     const reorder = inventory?.items.filter(needsReorder);
+    const worn = this.individual.wornCount;
     const tabs = this.tabs(
-      read?.status === "ready" ? reorder?.length : undefined,
+      reorder && worn !== undefined ? reorder.length + worn : undefined,
       !!inventory && this.section !== "parts",
     );
     if (this.section === "parts") {
@@ -204,12 +210,13 @@ class Parts extends LitElement {
     const invoice = this.invoices.render(inventory?.items ?? []);
     if (invoice) return invoice;
     const status = readStatus(read, "inventory", () => this.resources.inventory.retry());
-    if (!inventory) return html`${heading()}${tabs}${status}`;
+    const attention = this.section === "attention";
+    const wornParts = attention ? this.individual.renderAttention(this.openWorn) : undefined;
+    if (!inventory) return html`${heading()}${tabs}${status}${wornParts}`;
     if (this.view.kind === "add") return this.renderForm(this.view, inventory);
     if (this.view.kind !== "list") return this.renderItem(inventory);
-    const attention = this.section === "attention";
     const items = attention ? (reorder ?? []) : inventory.items;
-    return html`${heading()}${tabs}${status}${this.invoices.notice}${inventoryList(items, inventory, attention, this.open)}`;
+    return html`${heading()}${tabs}${status}${this.invoices.notice}${wornParts}${inventoryList(items, inventory, attention, this.open)}`;
   }
 }
 

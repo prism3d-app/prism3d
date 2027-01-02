@@ -24,6 +24,8 @@ const LIST: &str = "/api/printers/parts";
 const ITEM: &str = "/api/printers/parts/{id}";
 const MOVES: &str = "/api/printers/parts/{id}/moves";
 const CATALOG: &str = "/api/printers/parts/{id}/catalog";
+const WEAR: &str = "/api/printers/parts/{id}/wear";
+const PARTS: &str = "printer_individual_parts";
 
 #[derive(Clone, Copy, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(transparent)]
@@ -39,6 +41,7 @@ pub(super) fn routes() -> Router<AppState> {
         .route(ITEM, get(detail))
         .route(MOVES, post(move_part))
         .route(CATALOG, put(set_catalog))
+        .route(WEAR, post(change_wear))
 }
 
 pub(super) fn user_route(method: &Method, route: &str) -> bool {
@@ -47,6 +50,7 @@ pub(super) fn user_route(method: &Method, route: &str) -> bool {
         (&Method::GET | &Method::HEAD | &Method::POST, LIST)
             | (&Method::GET | &Method::HEAD, ITEM)
             | (&Method::POST, MOVES)
+            | (&Method::POST, WEAR)
             | (&Method::PUT, CATALOG)
     )
 }
@@ -137,6 +141,20 @@ async fn set_catalog(
     let actions = actions(source, None);
     let (mut tx, access, _grant) = write_actions(&state, &session, &actions).await?;
     store::set_catalog(&mut tx, id, source, update, Actor::person(access.profile())).await?;
+    commit(tx).await
+}
+
+async fn change_wear(
+    State(state): State<AppState>,
+    Path(id): Path<PartId>,
+    headers: HeaderMap,
+    body: Result<Json<store::WearUpdate>, JsonRejection>,
+) -> ApiResult<StatusCode> {
+    let update = body.map_err(unread_body)?.0.validate()?;
+    let session = state.current_session(&headers).await?;
+    let source = store::write_source(&state.pool, id, update.revision()).await?;
+    let (mut tx, access, _grant) = write_actions(&state, &session, &actions(source, None)).await?;
+    store::change_wear(&mut tx, id, source, update, Actor::person(access.profile())).await?;
     commit(tx).await
 }
 

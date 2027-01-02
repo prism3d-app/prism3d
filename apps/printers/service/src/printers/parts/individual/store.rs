@@ -4,7 +4,7 @@ mod intake;
 
 use axum::http::StatusCode;
 use prism3d_contracts::host::identity_v1::ProfileId;
-use sea_query::{Expr, ExprTrait, JoinType, LockType, Query};
+use sea_query::{Expr, ExprTrait, LockType, Query};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -15,10 +15,11 @@ pub(super) use self::detail::{Detail, detail};
 use self::history::Event;
 pub(super) use self::intake::add;
 use super::input::{CatalogUpdate, Details, Movement, Place, Replacement};
-use super::wear::{self, TOTAL_COLUMNS, Totals};
-use super::{PartId, PrinterId};
+use super::wear::{self, Totals};
+use super::{PARTS, PartId, PrinterId};
 
-const PARTS: &str = "printer_individual_parts";
+mod wear_update;
+pub(super) use wear_update::{WearUpdate, change_wear};
 const CHANGED: ApiError = ApiError::CodedConflict {
     code: "part_changed",
     reason: "Reload the part before changing it.",
@@ -42,6 +43,7 @@ struct Part {
     revision: i32,
     details: Details,
     place: Place,
+    worn: bool,
 }
 
 #[derive(sqlx::FromRow)]
@@ -52,6 +54,7 @@ struct PartRow {
     details: Details,
     #[sqlx(flatten)]
     place: PlaceColumns,
+    worn: bool,
 }
 
 #[derive(Serialize)]
@@ -118,6 +121,7 @@ impl PartRow {
             revision: self.revision,
             details: self.details,
             place: self.place.read()?,
+            worn: self.worn,
         })
     }
 }
@@ -146,6 +150,7 @@ fn parts() -> sea_query::SelectStatement {
             "place_kind",
             "place_name",
             "printer_id",
+            "worn",
         ])
         .from(PARTS)
         .take()
@@ -157,16 +162,9 @@ pub(super) async fn list(pool: &Pool) -> ApiResult<Vec<ListedPart>> {
     let shelf = history::return_shelf()
         .and_where(Expr::col("part_id").eq(Expr::col((PARTS, "id"))))
         .take();
-    let select = parts()
-        .expr_as(shelf, "return_shelf")
-        .columns(TOTAL_COLUMNS.map(|column| ("wear", column)))
-        .join_subquery(
-            JoinType::LeftJoin,
-            wear::grouped_totals(),
-            "wear",
-            Expr::col(("wear", "part_id")).equals((PARTS, "id")),
-        )
-        .take();
+    let mut select = parts();
+    wear::with_totals(&mut select, None);
+    let select = select.expr_as(shelf, "return_shelf").take();
     let rows: Vec<ListedRow> = query_pool!(pool, select, query_as_with, fetch_all)
         .map_err(internal("list individual printer parts"))?;
     let mut parts = rows

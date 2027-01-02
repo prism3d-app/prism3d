@@ -11,6 +11,7 @@ const primary: IndividualPart = {
   id: "spare",
   revision: 1,
   place: holding,
+  worn: false,
   details: {
     name: "Hardened nozzle",
     kind: "nozzle",

@@ -219,6 +219,49 @@ async fn length(workshop: &super::Workshop, nozzle: &str) -> serde_json::Value {
 }
 
 #[tokio::test]
+async fn late_material_evidence_does_not_rewrite_a_manual_baseline() {
+    let workshop = super::workshop().await;
+    let machine = super::printer(&workshop).await;
+    let part = super::add_fitted(&workshop, machine, "nozzle", "Only").await;
+    let pool = &workshop._db.pool;
+    let mut jobs = Jobs::new(machine);
+    let (opening, stamps) = observed(NozzlePath::Only, NozzlePath::Only);
+    jobs.observe_with_occupancy(pool, &opening, &stamps)
+        .await
+        .unwrap();
+    finish(&mut jobs, pool, opening).await;
+
+    let expected = super::detail(&workshop, &part).await["wear"].clone();
+    let mut corrected = expected.clone();
+    corrected["planned_abrasive_filament_mm"] = json!(75);
+    let response = workshop
+        .request_at(
+            reqwest::Method::POST,
+            &format!("/parts/{part}/wear"),
+            Some(json!({"kind":"correct","revision":1,"expected":expected,"totals":corrected})),
+        )
+        .await;
+    assert_eq!(response.status(), reqwest::StatusCode::NO_CONTENT);
+
+    let (owner, grant, [a, b]) = owner(pool).await;
+    *owner.answer.lock().unwrap() = Ok(vec![material(a, true), material(b, true)]);
+    assert_eq!(
+        reconcile_one(pool, &owner, &grant, Utc::now() + TimeDelta::seconds(1))
+            .await
+            .unwrap(),
+        Reconciled::Checked
+    );
+    assert_eq!(length(&workshop, &part).await, json!(75));
+    let contribution = sea_query::Query::select()
+        .column("planned_abrasive_filament_mm")
+        .from("printer_part_print_wear")
+        .take();
+    let raw: Option<i64> =
+        crate::database::query_pool!(pool, contribution, query_scalar_with, fetch_one).unwrap();
+    assert_eq!(raw, Some(1900));
+}
+
+#[tokio::test]
 async fn a_two_nozzle_job_counts_each_abrasive_length_only_at_its_fitting() {
     let workshop = super::workshop().await;
     let machine = super::printer(&workshop).await;

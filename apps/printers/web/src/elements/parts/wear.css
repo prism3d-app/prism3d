@@ -3,6 +3,11 @@ printers-parts .printers-parts-wear-row {
   grid-template-areas: "label count arrow";
 }
 
+printers-parts .printers-parts-worn {
+  color: var(--status-paused);
+  font: var(--type-secondary);
+}
+
 printers-parts .printers-parts-wear-metrics {
   display: flex;
   flex-wrap: wrap;

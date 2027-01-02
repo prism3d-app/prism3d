@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 mod abrasive;
+mod adjustments;
 
 fn fitted(printer: Uuid, position: &str) -> Value {
     json!({"kind":"printer","printer_id":printer,"position":position})

@@ -299,9 +299,20 @@ async fn machines_migrate_twice_without_host_or_production_schema() {
             "part catalog history",
             "job print duration",
             "part print wear",
+            "part wear adjustments",
         ]
     );
-    let tables: Vec<String> = match &db.pool {
+    assert_machines_table_inventory(&db.pool).await;
+    let statement = Query::select()
+        .expr(Expr::col("threshold").cast_as("text"))
+        .from("print_recording_policy")
+        .take();
+    let threshold: String = query_pool!(&db.pool, statement, query_scalar_with, fetch_one).unwrap();
+    assert_eq!(threshold, "first_flow");
+}
+
+async fn assert_machines_table_inventory(pool: &Pool) {
+    let tables: Vec<String> = match pool {
         Pool::Postgres(pool) => {
             sqlx::query_scalar("select tablename::text from pg_tables where schemaname = 'public'")
                 .fetch_all(pool)
@@ -334,12 +345,6 @@ async fn machines_migrate_twice_without_host_or_production_schema() {
         name.as_str(),
         "profiles" | "home_assistant_connection" | "production_queue" | "spools" | "projects"
     )));
-    let statement = Query::select()
-        .expr(Expr::col("threshold").cast_as("text"))
-        .from("print_recording_policy")
-        .take();
-    let threshold: String = query_pool!(&db.pool, statement, query_scalar_with, fetch_one).unwrap();
-    assert_eq!(threshold, "first_flow");
 }
 
 #[tokio::test]

@@ -8,6 +8,7 @@ const singleName = /High Flow ObXidian Unicorn Nozzle/;
 const initial: ListedPart = {
   id: "nozzle",
   revision: 1,
+  worn: false,
   place: { kind: "shelf", name: "Bin 3" },
   return_shelf: "Bin 3",
   wear: unknownWear,

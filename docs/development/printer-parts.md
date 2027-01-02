@@ -72,6 +72,15 @@ nullable `wear` totals, including `print_ms` and `prints`, from the same
 per-part contributions. No evidence is distinct from zero. The list reads
 its totals in one grouped query, not by opening each part's detail.
 
+Marks and corrections require the inventory grant and, for a fitted part, the same printer
+assignment grant as catalog changes. They advance the part revision and append a history event
+without changing the fitting. A correction records the previous and chosen totals and sets a
+baseline at that revision. The printer lock orders corrections against job close. Only jobs
+whose contribution closed at or after the baseline revision add to it; late evidence for
+earlier jobs still updates its journal contribution without changing the owner's corrected total.
+Corrections also check the displayed totals, since a completed job can change wear without
+changing the part revision.
+
 `wear.planned_filament_mg` is a slicer estimate, not a measured stock deduction.
 Machines counts it only for a successful native job observed before printing,
 when the complete feed plan was stable and the tracked nozzle stayed fitted.
