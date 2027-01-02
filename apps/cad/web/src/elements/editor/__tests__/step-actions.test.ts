@@ -65,7 +65,8 @@ afterEach(() => {
 async function mount(
   source: ConstructorParameters<typeof OpenDesign>[1] = { ...EMPTY_DESIGN, steps: [sketch, solid] },
 ) {
-  const open = new OpenDesign("Bracket", source, {}, () => new LocalWorker({ start: async () => new OtherEngine() }));
+  const worker = new LocalWorker({ start: async () => new OtherEngine() });
+  const open = new OpenDesign("Bracket", source, {}, () => worker);
   opened.push(open);
   const editor = Object.assign(new element(), { design: open });
   document.body.append(editor);
@@ -104,7 +105,7 @@ async function mount(
     await editor.updateComplete;
     return within(view.getByRole("dialog", { name: `Delete ${step}?` }));
   };
-  return { open, view, editor, actions, menu, rename, field, save, turnOff, remove };
+  return { open, worker, view, editor, actions, menu, rename, field, save, turnOff, remove };
 }
 
 test("renames only the step, retaining the same reference and model through ordinary Undo and Redo", async () => {
@@ -433,6 +434,21 @@ test("viewing after the first sketch keeps later steps and returns focus without
   expect(editor.viewBodies).toBe(bodies);
   expect(open.shown.state).toBe(saved);
   expect(open.shown.canUndo).toBe(false);
+});
+
+test("publishing draft status for the same revision keeps the history menu item usable", async () => {
+  const { open, worker, view, editor, menu } = await mount();
+  const actions = within(await menu(sketch.name));
+  const item = actions.getByRole("menuitem", { name: "View after this step" });
+  const previous = open.shown.state.design.steps[0];
+  const shown = structuredClone(open.shown);
+  worker.dispatchEvent(new MessageEvent("message", { data: { type: "shown", shown: { ...shown, kept: "kept" } } }));
+  await editor.updateComplete;
+  expect(open.shown.state.number).toBe(shown.state.number);
+  expect(open.shown.state.design.steps[0] === previous).toBe(false);
+  expect(item.isConnected).toBe(true);
+  fireEvent.click(item);
+  expect(await view.findByRole("heading", { name: "Viewing after step 01" })).toBeTruthy();
 });
 
 test("a refused history drawing leaves the latest model visible", async () => {

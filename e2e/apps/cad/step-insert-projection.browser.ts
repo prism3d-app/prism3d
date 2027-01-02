@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { blankDesign, expectSolidHeights, extrudeRectangle, ready } from "../../cad-named-sizes";
+import { viewAfterStep } from "../../cad-step-history";
 import { userSession } from "../session";
 
 test("a sketch inserted from CAD history projects only edges of the earlier model", async ({ page }) => {
@@ -11,10 +12,7 @@ test("a sketch inserted from CAD history projects only edges of the earlier mode
   await expectSolidHeights(page, [12, 30]);
   const steps = page.getByRole("complementary", { name: "Steps", exact: true });
   const order = steps.getByRole("button", { name: /^Step actions for / });
-  const actions = steps.getByRole("button", { name: "Step actions for Extrude 1", exact: true });
-  await expect(actions).toBeEnabled();
-  await actions.press("Enter");
-  await page.getByRole("menuitem", { name: "View after this step", exact: true }).press("Enter");
+  await viewAfterStep(page, "Extrude 1");
   await expect(page.getByRole("heading", { name: "Viewing after step 02", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Sketch", exact: true }).press("Enter");
   await page.getByRole("button", { name: "Start sketch", exact: true }).press("Enter");

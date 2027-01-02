@@ -5,6 +5,7 @@ import type { OpenDesign } from "../../open/open-design";
 import type { Picked } from "../../select/parts";
 import type { CadEditor } from "./editor";
 import { selectionNames } from "./selected";
+import type { Target } from "./step-action-state";
 import "./step-history.css";
 
 interface Request {
@@ -28,10 +29,12 @@ function currentDrawing(open: OpenDesign, seen: number) {
   return state.number === seen && view?.number === seen && !stopped && !unavailable && !isBuilding;
 }
 
-function canViewAfter(open: OpenDesign, step: Step) {
-  const { state } = open.shown;
-  const at = state.design.steps.indexOf(step);
-  return currentDrawing(open, state.number) && at >= 0 && at < state.design.steps.length - 1;
+function historyIndex({ open, step, revision }: Target) {
+  if (!currentDrawing(open, revision)) return -1;
+  const { steps } = open.shown.state.design;
+  // Draft status can republish the same revision with new step objects.
+  const at = steps.findIndex(({ id }) => id === step.id);
+  return at < steps.length - 1 ? at : -1;
 }
 
 /** A temporary comparison view with its own drawing and selection, never the saved output. */
@@ -95,19 +98,19 @@ export class StepHistoryPreview implements ReactiveController {
     return this.host.design === open && currentDrawing(open, seen);
   }
 
-  menuAction(open: OpenDesign, step: Step, close: () => void) {
-    if (!canViewAfter(open, step)) return undefined;
+  menuAction(target: Target, close: () => void) {
+    if (historyIndex(target) < 0) return undefined;
     return () => {
       close();
-      void this.#show(open, step);
+      void this.#show(target);
     };
   }
 
-  async #show(open: OpenDesign, step: Step) {
-    if (!canViewAfter(open, step)) return;
-    const { state } = open.shown;
-    const index = state.design.steps.indexOf(step);
-    const request = { open, step, seen: state.number, index, through: state.design.steps.slice(0, index + 1) };
+  async #show(target: Target) {
+    const index = historyIndex(target);
+    if (index < 0) return;
+    const { open, step, revision: seen } = target;
+    const request = { open, step, seen, index, through: open.shown.state.design.steps.slice(0, index + 1) };
     this.#request = request;
     this.host.requestUpdate();
     void this.host.updateComplete.then(() => {
