@@ -5,6 +5,7 @@ import { formulaMessage } from "./size-messages";
 import { withUnit } from "./sketch-input";
 
 export type Side = "text" | "opposite";
+export const twoSideLabels = { text: "Side 1 distance", opposite: "Side 2 distance" } as const;
 
 function depthValue(draft: Depth, side: Side) {
   const text = draft[side];

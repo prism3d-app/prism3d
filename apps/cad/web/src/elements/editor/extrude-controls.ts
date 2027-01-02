@@ -167,7 +167,8 @@ function depthWarning(draft: Depth, issue: string) {
 
 function extentHint(draft: Depth, options: DepthOptions, ready: boolean) {
   if (draft.end === "through") return throughHint(!!draft.step, ready);
-  if (draft.opposite !== undefined) return twoSideHint(draft, options.cancel);
+  if (draft.opposite !== undefined)
+    return twoSideHint(draft, options.cancel, options.fromSizes ? "Back to Sizes" : "Cancel");
   return draft.end === "face" ? faceControls(draft, options) : fixedDepthHint(draft, options);
 }
 

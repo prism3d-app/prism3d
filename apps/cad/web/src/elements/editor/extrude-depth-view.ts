@@ -4,7 +4,7 @@ import { html, nothing, svg } from "lit";
 import { MAX_FORMULA_LENGTH } from "../../design/formula/tokens";
 import type { DepthHandles } from "./extrude-depth-handles";
 import { canChooseSides, type Depth, reverseCut } from "./extrude-draft";
-import { depthFieldId, depthOf, type Side } from "./extrude-extent";
+import { depthFieldId, depthOf, type Side, twoSideLabels } from "./extrude-extent";
 import { extrusionGuide } from "./extrude-geometry";
 import { sizeIn } from "./sketch-input";
 
@@ -72,12 +72,10 @@ interface DepthEntry {
   readonly leave: (event: FocusEvent) => void;
 }
 
-const names = { text: "Side 1 distance", opposite: "Side 2 distance" } as const;
-
 export function depthField(draft: Depth, side: Side, warn: boolean, { move, leave }: DepthEntry) {
   const two = draft.opposite !== undefined;
   const invalid = warn && (!two || depthOf(draft, side) === undefined);
-  return html`<label class="cad-editor-inspection-field">${two ? names[side] : "Depth"}
+  return html`<label class="cad-editor-inspection-field">${two ? twoSideLabels[side] : "Depth"}
     <input id=${depthFieldId(side)} class="cad-editor-inspection-input" type="text" autocomplete="off"
       maxlength=${MAX_FORMULA_LENGTH} placeholder=${draft.base.design.units} .value=${draft[side] ?? ""}
       ?disabled=${!!draft.committing} aria-invalid=${invalid}
@@ -88,7 +86,7 @@ export function depthField(draft: Depth, side: Side, warn: boolean, { move, leav
   </label>`;
 }
 
-export function twoSideHint(draft: Depth, cancel: () => void) {
+export function twoSideHint(draft: Depth, cancel: () => void, cancelLabel: string) {
   const depth = depthOf(draft);
   const opposite = depthOf(draft, "opposite");
   const { units } = draft.base.design;
@@ -104,5 +102,5 @@ export function twoSideHint(draft: Depth, cancel: () => void) {
     <button type="submit" data-action="primary" ?disabled=${!!draft.committing}>
       ${draft.step ? "Update step" : draft.target ? "Cut two sides" : "Extrude two sides"}
     </button>
-    <button type="button" data-action="secondary" @click=${cancel} ?disabled=${!!draft.committing}>Cancel</button>`;
+    <button type="button" data-action="secondary" @click=${cancel} ?disabled=${!!draft.committing}>${cancelLabel}</button>`;
 }

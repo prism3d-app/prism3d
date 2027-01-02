@@ -135,13 +135,13 @@ export class CadExtrude {
     if (mode?.phase === "target" && this.#valid(mode.draft)) this.#begin({ ...mode.draft, target, issue: undefined });
   };
   canEdit = (step: Step) => available(this.host.design) && this.canStart() && !!existing(this.host.design, step);
-  edit = (step: Step, back?: () => void) => {
+  edit = (step: Step, back?: () => void, focus?: string) => {
     const open = this.host.design;
     if (!available(open) || !this.canStart()) return;
     const draft = existing(open, step);
     if (!draft) return;
     this.#returnToSizes = back;
-    this.#begin(draft);
+    this.#begin(draft, focus);
   };
 
   #close = () => {

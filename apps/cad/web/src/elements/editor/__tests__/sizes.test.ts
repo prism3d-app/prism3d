@@ -264,7 +264,7 @@ test("a change that would break an angle names its step and deleting offers the 
   expect(field("Angle").value).toBe("sweep");
 });
 
-test("both sides of a saved two-sided extrusion are listed without opening the one-sided editor", async () => {
+test("formula uses open the matching distance in a saved two-sided extrusion", async () => {
   const twoSided = { ...extrude, version: 6, input: { ...extrude.input, oppositeDistance: "wall / 2" } };
   const { open, view, card, press } = await mount({ ...model, steps: [rectangle, twoSided] });
   expect(open.drawing.bodies).toHaveLength(1);
@@ -272,11 +272,15 @@ test("both sides of a saved two-sided extrusion are listed without opening the o
   await press("wall", card("Sizes"));
   await press("Delete size", card("Edit size"));
   const use = within(await view.findByRole("region", { name: "Can’t delete wall" }));
-  expect(use.getByText("Extrude 1 · Depth")).toBeTruthy();
-  expect(use.getByText("Extrude 1 · input.oppositeDistance")).toBeTruthy();
+  expect(use.getByText("Extrude 1 · Side 1 distance")).toBeTruthy();
+  expect(use.getByText("Extrude 1 · Side 2 distance")).toBeTruthy();
   expect(use.getByText("wall * 2")).toBeTruthy();
   expect(use.getAllByText("wall / 2")).toHaveLength(3);
-  expect(use.queryByRole("button", { name: "Open depth" })).toBeNull();
+  await press("Open side 2 distance", use);
+  const side2 = await view.findByLabelText<HTMLInputElement>("Side 2 distance");
+  await waitFor(() => expect(document.activeElement).toBe(side2));
+  expect(side2.value).toBe("wall / 2");
+  expect(view.getByLabelText<HTMLInputElement>("Side 1 distance").value).toBe("wall * 2");
   expect(open.shown.state.design.steps[1]?.input).toEqual(twoSided.input);
 });
 

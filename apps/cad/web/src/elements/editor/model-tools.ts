@@ -4,6 +4,7 @@ import type { Step } from "../../design/design";
 import { sketchInputOf } from "../../sketch/sketch";
 import type { CadEditor } from "./editor";
 import { CadExtrude } from "./extrude";
+import { depthFieldId, twoSideLabels } from "./extrude-extent";
 import { CadRevolve } from "./revolve";
 import type { SizeDestination } from "./sizes-card";
 import { CadSketch } from "./sketch";
@@ -68,8 +69,13 @@ export class ModelTools {
   };
 
   formulaDestination(step: Step, field: string, back: () => void): SizeDestination {
-    if (step.type === "extrude" && field === "input.distance")
-      return destination("Depth", this.extrude.canEdit(step), () => this.extrude.edit(step, back));
+    if (step.type === "extrude" && (field === "input.distance" || field === "input.oppositeDistance")) {
+      const side = field === "input.distance" ? "text" : "opposite";
+      const label = typeof step.input["oppositeDistance"] === "string" ? twoSideLabels[side] : "Depth";
+      return destination(label, this.extrude.canEdit(step), () =>
+        this.extrude.edit(step, back, `#${depthFieldId(side)}`),
+      );
+    }
     if (step.type === "revolve" && field === "input.angle")
       return destination("Angle", this.revolve.canEdit(step), () => this.revolve.edit(step));
     return this.#sketchDestination(step, field);
