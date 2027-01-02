@@ -2,7 +2,9 @@ use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 
 use super::{Jobs, Workshop, add_fitted, observe, workshop};
-use crate::printers::parts::tests::individual::{LIST, detail, printer};
+use crate::printers::parts::tests::individual::{
+    LIST, add, detail, holding, move_part, part, printer,
+};
 
 async fn write(workshop: &Workshop, part: &str, body: Value) -> reqwest::Response {
     workshop
@@ -99,4 +101,33 @@ async fn corrections_use_the_same_fitting_permission_and_reject_unrelated_or_neg
     assert_eq!(unchanged["history"].as_array().unwrap().len(), 1);
     assert_eq!(unchanged["part"]["worn"], false);
     assert_eq!(unchanged["wear"]["prints"], Value::Null);
+}
+
+#[tokio::test]
+async fn unchanged_corrections_do_not_revise_the_part_and_retired_parts_cannot_be_marked() {
+    let workshop = workshop().await;
+    let id = add(&workshop, part("Spare nozzle", holding())).await;
+    let initial = detail(&workshop, &id).await;
+    let unchanged = write(
+        &workshop,
+        &id,
+        json!({
+            "kind":"correct","revision":1,"expected":initial["wear"],"totals":initial["wear"]
+        }),
+    )
+    .await;
+    assert_eq!(unchanged.status(), StatusCode::NO_CONTENT);
+    assert_eq!(detail(&workshop, &id).await, initial);
+
+    let retired = move_part(&workshop, &id, 1, json!({"kind":"retired"})).await;
+    assert_eq!(retired.status(), StatusCode::NO_CONTENT);
+    let refused = write(&workshop, &id, json!({"kind":"mark_worn","revision":2})).await;
+    assert_eq!(refused.status(), StatusCode::CONFLICT);
+    assert_eq!(
+        refused.json::<Value>().await.unwrap()["code"],
+        "part_retired"
+    );
+    let state = detail(&workshop, &id).await;
+    assert_eq!(state["part"]["worn"], false);
+    assert_eq!(state["history"].as_array().unwrap().len(), 2);
 }

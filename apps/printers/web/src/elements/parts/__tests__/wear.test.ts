@@ -115,3 +115,31 @@ test("Correct lowers wear and keeps unchanged estimates exact and blanks unknown
   await click(screen, "Parts & supplies");
   await screen.findByRole("button", { name: /^Shop nozzle.*1 h.*printed/ });
 });
+
+test("a cancelled correction makes no write, and a conflict reloads wear without replaying the draft", async () => {
+  let entry = old;
+  let writes = 0;
+  const { screen, node } = mountParts((url) => {
+    if (url === partsUrl) return Response.json([{ ...entry.part, return_shelf: null, wear: entry.wear }]);
+    if (url === detailPath) return Response.json(entry);
+    if (url !== `${detailPath}/wear`) return missing();
+    writes += 1;
+    entry = { ...old, wear: { ...old.wear, print_ms: 10_800_000 } };
+    return new Response(null, { status: 409 });
+  });
+  await click(screen, /^Shop nozzle/);
+  await click(screen, "Correct");
+  await click(screen, "Cancel");
+  const correct = await screen.findByRole("button", { name: "Correct" });
+  expect(node.ownerDocument.activeElement).toBe(correct);
+  expect(writes).toBe(0);
+
+  await click(screen, "Correct");
+  const form = await screen.findByRole("form", { name: "Correct wear" });
+  input(within(form), "Print hours", "1");
+  fireEvent.submit(form);
+  expect((await screen.findByRole("alert")).textContent).toContain("The part changed");
+  expect(screen.queryByRole("form", { name: "Correct wear" })).toBeNull();
+  await within(screen.getByRole("region", { name: "Wear" })).findByText("3 h");
+  expect(writes).toBe(1);
+});
