@@ -19,6 +19,9 @@ To stop using a part, choose **Retire it**. You can still open the retired part 
 
 The printer card's **Fitted** section shows the nozzle or hotend and the plate recorded on that
 printer in Parts & supplies. **Not recorded** means inventory doesn't identify the part there.
+Open **Fitted**, then choose the **Plate** row to record which stock plate you put on the bed.
+The previous plate returns to its recorded shelf or bin, or to **Holding**. If the plate
+isn't listed, add it in Parts & supplies first. The change updates inventory, not the printer.
 
 When you add a printer, Prism3D records the parts listed in the catalog's factory setup for that
 model. The history says **Factory setup**, not that the printer confirmed them. Check the list

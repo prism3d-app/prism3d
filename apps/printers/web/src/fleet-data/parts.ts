@@ -16,6 +16,10 @@ export function readyData<T>(read: ReadValue<ReadAnswer<T>> | undefined) {
   return data?.status === "ready" ? data.data : undefined;
 }
 
+export function freshParts<T>(read: ReadValue<ReadAnswer<T>> | undefined) {
+  return read?.status === "ready" && !read.refreshing && read.data.status === "ready";
+}
+
 export async function readParts<T>(
   { request }: RequestContext,
   path: string,

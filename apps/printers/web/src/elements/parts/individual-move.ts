@@ -2,6 +2,7 @@ import type { BrowserRuntime, Session } from "@prism3d/shared/runtime";
 import { html, nothing, type TemplateResult } from "lit";
 import {
   type IndividualDetail,
+  type IndividualPart,
   type ListedPart,
   type MoveResult,
   moveIndividualPart,
@@ -133,7 +134,7 @@ function destinationForm(label: string, submit: (data: FormData) => void, fields
   </details>`;
 }
 
-function returnLabel(occupant: ListedPart) {
+export function returnLabel(occupant: ListedPart) {
   return occupant.return_shelf ?? "Holding";
 }
 
@@ -142,8 +143,11 @@ export function movedMessage({ place, occupant }: Destination, printers: readonl
   return occupant ? `${moved} ${occupant.details.name} returned to ${returnLabel(occupant)}.` : moved;
 }
 
-export function submitMove(runtime: BrowserRuntime, { part }: IndividualDetail, { place, occupant }: Destination) {
-  const { id, revision } = part;
+export function submitMove(
+  runtime: BrowserRuntime,
+  { id, revision }: Pick<IndividualPart, "id" | "revision">,
+  { place, occupant }: Destination,
+) {
   return runtime
     .mutate(moveIndividualPart, {
       id,

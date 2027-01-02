@@ -167,7 +167,7 @@ class PrintersCard extends LitElement {
     const { row, local, access, operable } = view;
     const admin = access.role === "admin";
     const tone = "snapshot" in row ? row.reading.tone : reach(row);
-    const fitted = this.fitted.render(local?.id, this.expanded);
+    const fitted = this.fitted.render(local, this.expanded);
     return html`<article class="card printers-card-box ${tone}" aria-label=${row.name}
       @printers-readings-edit=${this.editReading} @printers-prusa-close=${() => this.setPrivate()}>
       ${this.header(row, local, admin)}

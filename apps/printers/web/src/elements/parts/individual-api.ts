@@ -1,6 +1,7 @@
 import type { Mutation, Resource } from "@prism3d/shared/runtime";
 import * as z from "zod/mini";
 import { owner, type ReadAnswer, readParts } from "../../fleet-data/parts";
+import { fittedPartsKey } from "../../fleet-data/resources";
 
 const path = "parts";
 const listKey = ["individual-parts"] as const;
@@ -176,7 +177,7 @@ export const moveIndividualPart: Mutation<Move, MoveResult> = {
     if (result === "no_access") {
       cache.replace(individualDetail(id), { status: "no_access" });
     } else if (result !== "invalid") {
-      cache.invalidate(...(replacement ? [detailKey(replacement.id)] : []), listKey);
+      cache.invalidate(...(replacement ? [detailKey(replacement.id)] : []), listKey, fittedPartsKey);
     }
   },
 };

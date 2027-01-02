@@ -117,6 +117,46 @@ test("the Wi-Fi reading uses the default status chip", async ({ page }) => {
   });
 });
 
+test("the quiet close button shares the Notices heading row above two spaced messages", async ({ page }) => {
+  const atlas = printer("atlas", "Atlas", {
+    errors: ["Firmware", "Maintenance"].map((title) => ({
+      message: `fixture.${title}`,
+      category: "printer",
+      place: "printer",
+      level: "info",
+      title,
+      detail: "Check the printer.",
+    })),
+  });
+  await workshopApi(page, () => [atlas]);
+  await page.goto("/");
+  const chip = page.getByRole("button", { name: "2 notices from the printer" });
+  const panel = page.getByRole("dialog", { name: "Notices" });
+  const close = panel.getByRole("button", { name: "Close notices" });
+  for (const width of [widths.desktop, widths.phone]) {
+    await page.setViewportSize({ width, height: 900 });
+    await chip.click();
+    await expect(panel).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(close).toBeFocused();
+    await expect(close).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(close).toHaveCSS("outline-width", "2px");
+    const heading = await panel.getByRole("heading").boundingBox();
+    const button = await close.boundingBox();
+    const first = await panel.getByRole("region", { name: "Firmware" }).boundingBox();
+    const second = await panel.getByRole("region", { name: "Maintenance" }).boundingBox();
+    if (!heading || !button || !first || !second) throw new Error("Notices are not laid out");
+    expect(button).toMatchObject({ width: 32, height: 32 });
+    expect(button.y + button.height / 2).toBeCloseTo(heading.y + heading.height / 2);
+    expect(button.x + button.width).toBeCloseTo(first.x + first.width);
+    expect(first.y - (button.y + button.height)).toBe(8);
+    expect(second.y - (first.y + first.height)).toBe(8);
+    await page.keyboard.press("Escape");
+    await expect(panel).toBeHidden();
+    await expect(chip).toBeFocused();
+  }
+});
+
 // All printers starts selected. Visit it last so each filter starts unselected.
 const filters = [
   ["needs-attention", "Needs attention", 1],

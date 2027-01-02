@@ -32,12 +32,18 @@ function printHours(wear: PartWear) {
   return amount(wear.print_ms, MILLIS_PER_HOUR, "h");
 }
 
+export function partUsage(kind: PartKind, wear: PartWear) {
+  return kind === "plate"
+    ? { value: amount(wear.prints, 1, ""), label: wear.prints === 1 ? "print" : "prints" }
+    : { value: printHours(wear), label: "printed" };
+}
+
 export function wearSummary(kind: PartKind, wear: PartWear, worn: boolean) {
-  const value = kind === "plate" ? amount(wear.prints, 1, "") : printHours(wear);
+  const { value, label } = partUsage(kind, wear);
   return html`<span class="printers-parts-row-count">
     ${worn ? html`<span class="printers-parts-worn">Worn</span> ` : nothing}
     ${value ?? "Not recorded"}
-    ${value === null ? nothing : html`<span class="printers-parts-row-count-label">${kind === "plate" ? (wear.prints === 1 ? "print" : "prints") : "printed"}</span>`}
+    ${value === null ? nothing : html`<span class="printers-parts-row-count-label">${label}</span>`}
   </span>`;
 }
 

@@ -173,7 +173,7 @@ function names(review: Extract<Review, { kind: "names" }>, { id, setup, update }
     ${step(
       "names",
       setup
-        ? `Set up ${count(passed.length)} for your profile. Use separate names and locations for any workshop connections.`
+        ? `Name ${count(passed.length)} for your Printers page. Your Prusa Connect account stays private.`
         : `Choose private names and locations for ${count(passed.length)}.`,
     )}
     ${passed.map((printer, index) => {

@@ -39,8 +39,8 @@ export class PartsResources {
     this.names = new ResourceController(host);
   }
 
-  connect(runtime: BrowserRuntime) {
-    this.inventory.use(runtime, inventoryResource);
+  connect(runtime: BrowserRuntime, enabled: boolean) {
+    this.inventory.use(runtime, enabled ? inventoryResource : undefined);
   }
 
   show(runtime: BrowserRuntime, id: ItemId | undefined) {

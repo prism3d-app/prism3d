@@ -20,6 +20,7 @@ async function addPrusaLink() {
   });
   await view.screen.findByRole("combobox", { name: "Model" });
   await choose(view, "Printer type", /Prusa CORE One/);
+  await click(view, "PrusaLink");
   enter(view, "Printer name", "Bench");
   enter(view, "Address", address);
   enter(view, "API key", token);

@@ -89,12 +89,31 @@ test("a return to a loading fleet focuses its heading until the advertised entry
   const refresh = Promise.withResolvers<{ body: (typeof a)[] }>();
   const { node, page } = await mount({ [fleetRoute]: () => refresh.promise });
   const heading = await page.findByRole("heading", { name: "Printers" });
-  const detail = { historyOpener: document.createElement("button") };
+  const detail = { focus: { opener: document.createElement("button"), fallback: ".printers-fleet-history" } };
   node.dispatchEvent(new CustomEvent("printers-fleet-return", { detail }));
   await waitFor(() => expect(document.activeElement === heading).toBe(true));
   refresh.resolve({ body: [recorded] });
   const header = await page.findByRole("button", entry);
   await waitFor(() => expect(document.activeElement === header).toBe(true));
+});
+
+test("Fitted opens an inventory-only view and Close restores focus to that printer card", async () => {
+  setReleaseSession({ epoch: 1, access: monitor });
+  const { page } = await mount(
+    {
+      [fleetRoute]: { body: [a] },
+      "GET /api/printers/parts/fitted": { body: [] },
+      "GET /api/printers/parts": { body: [] },
+    },
+    "printers-workshop",
+  );
+  const opener = await page.findByRole("button", { name: "Fitted parts for Atlas" });
+  fireEvent.click(opener);
+  const fitted = within(await page.findByRole("region", { name: "Fitted · Atlas" }));
+  await fitted.findByText("Plate · Not recorded");
+  expect(page.queryByRole("article", { name: "Atlas" })).toBeNull();
+  fireEvent.click(fitted.getByRole("button", { name: "Close" }));
+  await waitFor(() => expect(document.activeElement).toBe(opener));
 });
 
 test("history returns focus to the fleet heading if the restored list no longer offers history", async () => {

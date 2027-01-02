@@ -22,7 +22,8 @@ const authorize = "https://mcp.prusa3d.com/authorize?response_type=code&state=fi
 async function openPrusa(page: Page) {
   await page.getByRole("button", { name: "Add printer" }).first().click();
   await page.getByRole("combobox", { name: "Printer type" }).click();
-  await page.getByRole("option", { name: /Prusa Connect/ }).click();
+  await page.getByRole("option", { name: /^Prusa\b/ }).click();
+  await page.getByRole("button", { name: "Prusa Connect", exact: true }).click();
 }
 
 async function fakeConsent(page: Page, destination: "general" | "printers") {
