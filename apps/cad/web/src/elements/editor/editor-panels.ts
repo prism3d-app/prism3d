@@ -33,7 +33,7 @@ export function editorPanels(panels: Panels) {
     ? preview.render()
     : sizes.editing
       ? nothing
-      : (model.panel(view) ?? messages(design, slow, editRevision, repair));
+      : (model.panel(view) ?? messages(design, slow, editRevision, repair, stepActions.deleted.render()));
   return [
     designTree(panels),
     cards,

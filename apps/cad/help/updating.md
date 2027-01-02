@@ -32,6 +32,12 @@ Open **Step actions** next to the step and choose **Turn off…**. Check which l
 
 Choose **Turn back on** from the same menu to run it again. **Undo** reverts either change. If a later step fails, CAD keeps the last good model visible. A fixed imported original cannot be turned off. The eye button only hides a sketch; it does not change what CAD builds.
 
+## Delete a step
+
+Open **Step actions** beside the step and choose **Delete…**. Check the list of later steps that would break, then choose **Delete step** or **Cancel**. CAD removes only the selected step. It keeps later steps in the list and shows the last good model if rebuilding fails.
+
+Choose **Undo delete** or the ordinary **Undo** button to put the step back. If you only want to skip the step while keeping its settings, choose **Turn off…** instead.
+
 ## See the model after an earlier step
 
 Open **Step actions** beside an earlier step and choose **View after this step**. CAD shows the model at that point. Later steps stay in the list, marked **Later**. This is a view, not an edit: it doesn't change the saved model or the Undo history.

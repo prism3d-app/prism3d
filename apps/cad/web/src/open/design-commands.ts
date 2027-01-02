@@ -145,6 +145,10 @@ export class DesignCommands {
   undo = () => this.#step("undo");
   redo = () => this.#step("redo");
 
+  undoIfCurrent = (seen: number) => {
+    if (!this.site.worker()?.isChanging && this.#canEdit(seen) && this.site.shown().canUndo) this.undo();
+  };
+
   #readDrawing<T>(seen: number, isCurrent: () => boolean, ask: (worker: OpenWorker) => Promise<T | undefined>) {
     return askCurrent(() => (this.#canEdit(seen) && isCurrent() ? this.site.worker() : undefined), ask);
   }
