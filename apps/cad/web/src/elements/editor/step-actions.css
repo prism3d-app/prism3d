@@ -12,6 +12,10 @@ cad-editor .cad-editor-step-dialog {
   width: min(21rem, 100vw - 2 * var(--space-16));
 }
 
+cad-editor .cad-editor-move-dialog {
+  width: min(26rem, 100vw - 2 * var(--space-16));
+}
+
 cad-editor .cad-editor-step-form {
   display: grid;
   gap: var(--space-12);

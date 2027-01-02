@@ -15,6 +15,7 @@ import { bodyStep, type Design, isStepId, MAX_STEPS, type Step } from "./design"
 import type { Leaf } from "./fields";
 import { type Reference, sameReference, sourcesOf, stepsNamedBy } from "./references";
 import { invalid, type Outcome, refuse } from "./refusal";
+import { moveSteps } from "./step-order";
 import { readStepInput, type StepTypes } from "./step-types";
 
 const missing = refuse({ code: "not-found", field: "step" });
@@ -138,13 +139,8 @@ export const stepCommands = {
   "step.move": command(
     { type: oneOf("step.move"), step: isStepId, before: optional(isStepId), allowBroken: optional(isFlag) },
     (design, { step: id, before, allowBroken }, { types }) => {
-      const step = find(design, id);
-      if (!step) return missing;
-      if (types.find(step)?.fixedFirst) return invalid("step");
-      const steps = placed(design.steps, step, before);
-      if (!steps.ok) return steps;
-      if (types.misplacedSeed(steps.value)) return invalid("before");
-      return unlessBroken(design, { ...design, steps: steps.value }, types, allowBroken);
+      const steps = moveSteps(design.steps, id, before, types);
+      return steps.ok ? unlessBroken(design, { ...design, steps: steps.value }, types, allowBroken) : steps;
     },
   ),
   "step.remove": command(
