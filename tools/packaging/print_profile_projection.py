@@ -135,6 +135,12 @@ def check_origin(origin: Origin, scope: str, paths: dict[str, str]) -> None:
         raise ToolError(f"Invalid or conflicting source: {path}")
 
 
+def check_setting_parent(field: str, source: dict[str, object], profile: Profile) -> None:
+    index = source.get("chain_index")
+    if set(source) != {"key", "chain_index"} or type(index) is not int or not 0 <= index < len(profile["chain"]):
+        raise ToolError(f"Invalid parent for {field}")
+
+
 def check_setting(field: str, profile: Profile, declaration: Origin) -> None:
     definition, setting = profile["definitions"][field], profile["settings"][field]
     if definition["type"] not in ("number", "boolean", "choice", "relative") or setting["mode"] not in (
@@ -150,9 +156,19 @@ def check_setting(field: str, profile: Profile, declaration: Origin) -> None:
         raise ToolError(f"Missing origin for {field}")
     if set(source) == {"key", "definition"} and source["definition"] == declaration:
         return
-    index = source.get("chain_index")
-    if set(source) != {"key", "chain_index"} or type(index) is not int or not 0 <= index < len(profile["chain"]):
-        raise ToolError(f"Invalid parent for {field}")
+    check_setting_parent(field, source, profile)
+
+
+def check_profile_origins(profile: Profile, paths: dict[str, str]) -> None:
+    # Only an empty array can be omitted when reconstructing the signed-off review.
+    if not isinstance(profile["chain"], list) or not profile["chain"] or not isinstance(profile["includes"], list):
+        raise ToolError(f"Missing parent chain or malformed includes: {profile['id']}")
+    seen: set[str] = set()
+    for origin in (*profile["chain"], *profile["includes"]):
+        check_origin(origin, profile["scope"], paths)
+        if origin["path"] in seen:
+            raise ToolError(f"Repeated parent or include: {profile['id']}")
+        seen.add(origin["path"])
 
 
 def read_profiles(db: sqlite3.Connection, manifest: Manifest, paths: dict[str, str]) -> dict[str, Profile]:
@@ -170,15 +186,7 @@ def read_profiles(db: sqlite3.Connection, manifest: Manifest, paths: dict[str, s
             "definitions": {},
             "settings": {},
         }
-        # Only an empty array can be omitted when reconstructing the signed-off review.
-        if not isinstance(profile["chain"], list) or not profile["chain"] or not isinstance(profile["includes"], list):
-            raise ToolError(f"Missing parent chain or malformed includes: {identity}")
-        seen: set[str] = set()
-        for origin in (*profile["chain"], *profile["includes"]):
-            check_origin(origin, scope, paths)
-            if origin["path"] in seen:
-                raise ToolError(f"Repeated parent or include: {identity}")
-            seen.add(origin["path"])
+        check_profile_origins(profile, paths)
         key = [manifest["source"]["distribution"], profile["chain"][-1]["path"]]
         if identity != f"{scope}-{sha256(canonical(key))}":
             raise ToolError(f"Incorrect profile ID: {identity}")

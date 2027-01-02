@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { fireEvent, screen, within } from "@testing-library/dom";
 import { ModelReader } from "../../../open/model-reader";
+import { useGeneric } from "../../../profiles/__tests__/generic";
 import { serverSliceFor } from "../../../server/open-slice";
 import type { Profile } from "../../../server/wire";
 import {
@@ -137,6 +138,24 @@ test("choosing a server profile and plate uploads only that prepared plate with 
   expect(await file.text()).toBe(preparedBytes);
   expect(uploads()[0]?.headers.get("x-prism3d-upload")).toBe("1");
   uploadReply.resolve(job(address, "cancelled", otherOffer));
+});
+
+test("a fixed server profile cannot slice over offline edits; reset restores the original server choice", async () => {
+  const { page, runtime, uploads } = await open();
+  const model = new ModelReader(runtime.openWork).current;
+  if (!model) throw new Error("Missing model");
+  useGeneric(model);
+  const server = serverSliceFor(runtime, model);
+  const key = server.choices.selectedKey;
+  expect(model.plans.changeDraft("plate1", "global", "walls", 3)).toBe("changed");
+  await page.updateComplete;
+  expect(screen.queryByRole("button", { name: "Slice" })).toBeNull();
+  expect(server.choices.selectedKey).toBe(key);
+  expect(model.plans.changeDraft("plate1", "global", "walls", null)).toBe("changed");
+  await page.updateComplete;
+  expect(slice().isConnected).toBe(true);
+  expect(server.choices.selectedKey).toBe(key);
+  expect(uploads()).toEqual([]);
 });
 
 test("without any server profiles the original model and its source settings remain accessible", async () => {

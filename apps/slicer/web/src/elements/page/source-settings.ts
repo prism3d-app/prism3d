@@ -108,6 +108,18 @@ function profileBar(panel: Controls | undefined, server: ServerSlice | undefined
     ${server?.choices.entries.length ? serverChoice(server) : html`<span class="slicer-page-caption">No profile chosen</span>`}`;
 }
 
+function serverNotice(offline: boolean | undefined, choice: Profile | undefined) {
+  return offline && choice
+    ? html`<p class="slicer-page-caption">Server slicing uses its own fixed profile, not these settings.</p>`
+    : nothing;
+}
+
+function noMatch(model: OpenModel, choice: Profile | undefined) {
+  if (choice && !model.printSetup) return nothing;
+  return html`<div class="slicer-page-hardware-source" role="status" data-no-profile>
+    <strong>No profile fits this setup</strong><p>${missingProfile(model)}</p></div>`;
+}
+
 export function printSettings(
   model: OpenModel,
   panels: Panels,
@@ -139,16 +151,12 @@ export function printSettings(
       panels.height === "collapsed"
         ? nothing
         : process !== nothing
-          ? html`${process}${selectedParts(selection)}`
+          ? html`${process}${selectedParts(selection)}
+            ${serverNotice(panel?.offline, choice)}`
           : html`
       ${selectedParts(selection)}
       ${summary(choice, settings, full)}
-      ${
-        choice
-          ? nothing
-          : html`<div class="slicer-page-hardware-source" role="status" data-no-profile>
-        <strong>No profile fits this setup</strong><p>${missingProfile(model)}</p></div>`
-      }
+      ${noMatch(model, choice)}
     `
     }
   </section>`;

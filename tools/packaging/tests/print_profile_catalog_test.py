@@ -215,7 +215,7 @@ class AdoptRelease(unittest.TestCase):
         ):
             self.enterContext(patch.object(catalog, name, value))
 
-    def attempt(self, damage: str = "") -> int:
+    def oci_manifest(self, damage: str) -> bytes:
         layers = [
             {
                 "mediaType": media,
@@ -233,7 +233,7 @@ class AdoptRelease(unittest.TestCase):
             layers[0]["mediaType"] = "application/octet-stream"
         elif damage == "size":
             layers[0]["size"] = 4
-        oci = encode(
+        return encode(
             {
                 "schemaVersion": 2,
                 "mediaType": "application/vnd.oci.image.manifest.v1+json",
@@ -246,6 +246,9 @@ class AdoptRelease(unittest.TestCase):
                 "layers": layers,
             }
         )
+
+    def attempt(self, damage: str = "") -> int:
+        oci = self.oci_manifest(damage)
         repo = "ghcr.io/example/defaults"
         registry = {f"{repo}@sha256:{digest(data)}": data for data in self.files.values()}
         registry[f"{repo}@sha256:{digest(oci)}"] = b"bad" if damage == "digest" else oci
