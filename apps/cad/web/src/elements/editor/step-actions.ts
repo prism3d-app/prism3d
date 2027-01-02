@@ -201,18 +201,19 @@ export class StepActions implements ReactiveController {
     }
   }
 
+  #renderEdit(action: Edit) {
+    if (action.kind === "rename") return renameDialog(action, { save: this.#save, cancel: this.#cancel }, this.#input);
+    const events = { save: this.#submitConfirmation, cancel: this.#cancel };
+    if (action.kind === "move") return moveStepDialog(action, action.target.step, events, this.#selectMove);
+    return action.pending && action.kind === "enabled" && !action.target.step.enabled
+      ? nothing
+      : confirmStepDialog(action, action.target.step, events);
+  }
+
   render() {
     const action = this.#action;
     if (!action) return nothing;
-    if (action.kind !== "menu") {
-      if (action.kind === "rename")
-        return renameDialog(action, { save: this.#save, cancel: this.#cancel }, this.#input);
-      const events = { save: this.#submitConfirmation, cancel: this.#cancel };
-      if (action.kind === "move") return moveStepDialog(action, action.target.step, events, this.#selectMove);
-      return action.pending && action.kind === "enabled" && !action.target.step.enabled
-        ? nothing
-        : confirmStepDialog(action, action.target.step, events);
-    }
+    if (action.kind !== "menu") return this.#renderEdit(action);
     const { open, step } = action.target;
     return stepMenu(step, {
       toggle: this.#dismissMenu,
