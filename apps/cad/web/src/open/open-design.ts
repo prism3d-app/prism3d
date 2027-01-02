@@ -122,11 +122,11 @@ export class OpenDesign implements OpenSession {
     this.#listeners.add(listener);
     return () => void this.#listeners.delete(listener);
   }
-
   operationRevision = this.#commands.operationRevision;
   run = this.#commands.run;
   measure = this.#commands.measure;
   export = this.#commands.export;
+  drawAfterStep = this.#commands.drawAfterStep;
   prepareFaceRepair = this.#commands.prepareFaceRepair;
   prepareExtrudeFace = this.#commands.prepareExtrudeFace;
   previewExtrude = this.#commands.previewExtrude;
