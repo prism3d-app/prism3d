@@ -1,6 +1,6 @@
 import { ResourceController, runtimeFor, type Session } from "@prism3d/shared/runtime";
 import { html, LitElement } from "lit";
-import { type FleetView, fleetResults } from "../../fleet-data/fleet";
+import { type FleetReturn, type FleetView, fleetResults } from "../../fleet-data/fleet";
 import type { FleetPrinter } from "../../fleet-data/fleet-printer";
 import { DueReminders } from "../../fleet-data/maintenance";
 import type { Printer, PrinterModel } from "../../fleet-data/printers";
@@ -16,10 +16,10 @@ import {
 } from "../../settings/preferences";
 import { CameraState, cameraPlacement, floatingCamera } from "./camera-state";
 import { CloudDemand, cloudForVisit, readingExpiry } from "./cloud";
-import { HistoryFocus } from "./history-focus";
 import { Masonry } from "./masonry";
 import { answer, fleetHeading, fleetNotices } from "./notices";
 import { fleetCards } from "./placement";
+import { ReturnFocus } from "./return-focus";
 import { statusFilters, toolbar } from "./toolbar";
 import { FleetVisit } from "./visit";
 import { listenToFleet } from "./visit-events";
@@ -32,7 +32,7 @@ class PrintersFleet extends LitElement {
   private readonly searchId = `printers-search-${++instances}`;
   private readonly fleet = new ResourceController<Printer[]>(this);
   private readonly due = new DueReminders(this);
-  private readonly historyFocus = new HistoryFocus(this);
+  private readonly returnFocus = new ReturnFocus(this);
   private readonly models = new ResourceController<PrinterModel[]>(this);
   private readonly viewPreference = new ResourceController<FleetPreference | null>(this);
   private readonly cameraPreference = new ResourceController<CameraPreferences | null>(this);
@@ -108,9 +108,9 @@ class PrintersFleet extends LitElement {
   }
 
   returned = (event: Event) => {
-    const detail = event instanceof CustomEvent ? event.detail : undefined;
+    const detail: FleetReturn | undefined = event instanceof CustomEvent ? event.detail : undefined;
     this.notice = detail?.notice;
-    this.historyFocus.opener = detail?.historyOpener;
+    this.returnFocus.target = detail?.focus;
     this.recheck();
   };
 

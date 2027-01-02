@@ -1,12 +1,6 @@
-import {
-  type BrowserRuntime,
-  type ReadValue,
-  ResourceController,
-  runtimeFor,
-  type Session,
-} from "@prism3d/shared/runtime";
+import { type BrowserRuntime, ResourceController, runtimeFor, type Session } from "@prism3d/shared/runtime";
 import { html, type LitElement, nothing, type TemplateResult } from "lit";
-import { type ReadAnswer, readyData } from "../../fleet-data/parts";
+import { freshParts, type ReadAnswer, readyData } from "../../fleet-data/parts";
 import type { PrinterModel } from "../../fleet-data/printers";
 import {
   type IndividualDetail,
@@ -33,10 +27,6 @@ const errors: Record<Exclude<MoveResult, "moved">, string> = {
 
 function isWorn({ worn, place }: ListedPart) {
   return worn && place.kind !== "retired";
-}
-
-function fresh<T>(read: ReadValue<ReadAnswer<T>> | undefined) {
-  return read?.status === "ready" && !read.refreshing && read.data.status === "ready";
 }
 
 export class IndividualParts {
@@ -163,7 +153,7 @@ export class IndividualParts {
     const session = this.runtime.session;
     this.saving = true;
     this.host.requestUpdate();
-    const result = await submitMove(this.runtime, draft, target);
+    const result = await submitMove(this.runtime, draft.part, target);
     if (!this.host.isConnected || this.runtime.session !== session || this.draft !== draft) return;
     this.closeMove();
     this.feedback =
@@ -207,7 +197,7 @@ export class IndividualParts {
     session: Session | null,
   ) {
     const mayEdit = detail.part.place.kind !== "retired" && canMoveFrom(detail, session);
-    const editable = mayEdit && !this.wear.saving && fresh(this.detail.value);
+    const editable = mayEdit && !this.wear.saving && freshParts(this.detail.value);
     return individualCards(
       detail,
       printers,
@@ -230,7 +220,7 @@ export class IndividualParts {
         detail: draft,
         parts,
         printers: printers.filter(({ id }) => mayAssign(session, id)),
-        canFit: fresh(this.list.value) && fresh(this.references.printerRead),
+        canFit: freshParts(this.list.value) && freshParts(this.references.printerRead),
         choose: this.select,
       },
       target: this.destination,
