@@ -275,6 +275,18 @@ fn a_fixed_nozzle_routes_only_a_complete_unambiguous_plan() {
             millimeters: Some(1000),
         }]))
     );
+    print["device"] = json!({"extruder":{"info":[{"id":0}]}});
+    assert!(matches!(
+        nozzle_plan(&print, "bambu-h2s", "093-TEST", grams.clone()),
+        Some(NozzlePlan::Routed(_))
+    ));
+    print["device"] = json!({"extruder":{"info":[{"id":1}]}});
+    assert_eq!(
+        nozzle_plan(&print, "bambu-h2s", "093-TEST", grams.clone()),
+        Some(NozzlePlan::Unresolved),
+        "a report contradicting the fixed layout must not establish a route",
+    );
+    print.as_object_mut().unwrap().remove("device");
     let partial = planned(
         r#"<config><plate><filament id="1" used_g="3"/><filament id="2" used_g="?"/></plate></config>"#,
         1,
