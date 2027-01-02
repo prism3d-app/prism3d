@@ -193,23 +193,30 @@ export class IndividualParts {
   ) {
     const detail = readyData(this.detail.value);
     const part = detail?.part ?? named;
-    const mayEdit = detail && detail.part.place.kind !== "retired" && canMoveFrom(detail, session);
-    const editable = mayEdit && !this.wear.saving && fresh(this.detail.value);
-    const card = detail
-      ? individualCards(
-          detail,
-          printers,
-          models,
-          (actor) => this.references.author(actor, session),
-          editable ? () => this.startMove(detail) : undefined,
-          editable ? () => this.catalog(detail.part) : undefined,
-          mayEdit ? this.wear.actions(detail, !editable) : undefined,
-        )
-      : nothing;
+    const card = detail ? this.cards(detail, printers, models, session) : nothing;
     return html`
       ${heading(part?.details.name ?? "Part details", { label: "Parts & supplies", go: this.back, disabled: false })}
       ${partNotice(this.feedback)}${this.wear.notice()}${readStatus(this.detail.value, "part", () => this.detail.retry())}${card}
     `;
+  }
+
+  private cards(
+    detail: IndividualDetail,
+    printers: readonly PrinterOption[],
+    models: readonly PrinterModel[],
+    session: Session | null,
+  ) {
+    const mayEdit = detail.part.place.kind !== "retired" && canMoveFrom(detail, session);
+    const editable = mayEdit && !this.wear.saving && fresh(this.detail.value);
+    return individualCards(
+      detail,
+      printers,
+      models,
+      (actor) => this.references.author(actor, session),
+      editable ? () => this.startMove(detail) : undefined,
+      editable ? () => this.catalog(detail.part) : undefined,
+      mayEdit ? this.wear.actions(detail, !editable) : undefined,
+    );
   }
 
   private renderMove(

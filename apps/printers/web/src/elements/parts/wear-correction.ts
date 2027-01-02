@@ -6,18 +6,23 @@ function inputValue(value: number | null, units: number) {
   return value === null ? "" : String(value / units);
 }
 
+function parseTotal(input: string, units: number): number | null | undefined {
+  if (input === "") return null;
+  if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(input)) return undefined;
+  const number = Number(input);
+  const scaled = Math.round(number * units);
+  if ((units === 1 && !Number.isInteger(number)) || !Number.isSafeInteger(scaled)) return undefined;
+  return scaled;
+}
+
 function corrected(detail: IndividualDetail, data: FormData): PartWear | undefined {
   const totals = { ...detail.wear };
   for (const [key, , units] of wearMetrics(detail.part.details.kind)) {
     const input = String(data.get(key) ?? "").trim();
     if (input === inputValue(totals[key], units)) continue;
-    if (input && !/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(input)) return undefined;
-    const number = Number(input);
-    const scaled = number * units;
-    if (scaled < 0 || (units === 1 && !Number.isInteger(number)) || !Number.isSafeInteger(Math.round(scaled))) {
-      return undefined;
-    }
-    totals[key] = input === "" ? null : Math.round(scaled);
+    const total = parseTotal(input, units);
+    if (total === undefined) return undefined;
+    totals[key] = total;
   }
   return totals;
 }

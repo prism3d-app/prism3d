@@ -1,5 +1,5 @@
 import { runtimeFor, type Session } from "@prism3d/shared/runtime";
-import { html, LitElement } from "lit";
+import { html, LitElement, type TemplateResult } from "lit";
 import { readyData } from "../../fleet-data/parts";
 import type { Inventory, ItemId } from "../../fleet-data/parts-wire";
 import { type Change, changeInventory, PartsResources } from "./api";
@@ -207,15 +207,27 @@ class Parts extends LitElement {
     if (this.section === "parts") {
       return this.catalog.render(this.individual.availableParts) ?? this.individual.render(tabs, this.session);
     }
+    return this.renderSupplies(tabs, inventory, reorder);
+  }
+
+  private renderSupplies(tabs: TemplateResult, inventory: Inventory | undefined, reorder: Inventory["items"] = []) {
     const invoice = this.invoices.render(inventory?.items ?? []);
     if (invoice) return invoice;
-    const status = readStatus(read, "inventory", () => this.resources.inventory.retry());
+    if (inventory && this.view.kind === "add") return this.renderForm(this.view, inventory);
+    if (inventory && this.view.kind !== "list") return this.renderItem(inventory);
+    return this.renderAttentionAndSupplies(tabs, inventory, reorder);
+  }
+
+  private renderAttentionAndSupplies(
+    tabs: TemplateResult,
+    inventory: Inventory | undefined,
+    reorder: Inventory["items"],
+  ) {
+    const status = readStatus(this.resources.inventory.value, "inventory", () => this.resources.inventory.retry());
     const attention = this.section === "attention";
     const wornParts = attention ? this.individual.renderAttention(this.openWorn) : undefined;
     if (!inventory) return html`${heading()}${tabs}${status}${wornParts}`;
-    if (this.view.kind === "add") return this.renderForm(this.view, inventory);
-    if (this.view.kind !== "list") return this.renderItem(inventory);
-    const items = attention ? (reorder ?? []) : inventory.items;
+    const items = attention ? reorder : inventory.items;
     return html`${heading()}${tabs}${status}${this.invoices.notice}${wornParts}${inventoryList(items, inventory, attention, this.open)}`;
   }
 }
