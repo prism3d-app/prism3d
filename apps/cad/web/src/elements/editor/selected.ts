@@ -28,7 +28,12 @@ function countOf(picked: readonly Picked[]) {
 
 /** The list, menu and status use the same names. */
 export function selectionNames(shown: Shown, { selection: { models } }: DrawStore) {
-  const bodies = new Map(namedBodies(shown).map(({ id, name }) => [id, name]));
+  const bodies = new Map(
+    namedBodies(
+      shown,
+      models.map(({ id }) => id),
+    ).map(({ id, name }) => [id, name]),
+  );
   const bodyOf = ({ body }: Picked) => bodies.get(body) ?? "";
   const nameOf = (part: Picked) => {
     const { body, kind, index } = part;

@@ -128,7 +128,7 @@ export class Builder {
     if (at < 0) return undefined;
     const last = design.steps.slice(0, at + 1).findLast(({ enabled }) => enabled);
     const prefix = last ? this.#shownLayers.get(last.id) : NOTHING;
-    return prefix && [...prefix.bodies].map(([id, body]) => ({ id, mesh: this.#show(body).drawing.mesh }));
+    return prefix && [...prefix.bodies].map(([id, body]) => ({ id, ...this.#show(body) }));
   }
 
   /** A file of solids in view. */

@@ -1,6 +1,5 @@
 import { html, nothing } from "lit";
 import type { Step } from "../../design/design";
-import type { DesignState } from "../../design/history";
 import type { OpenDesign } from "../../open/open-design";
 import { readSketch, type SketchInput, sketchInputOf } from "../../sketch/sketch";
 import type { CadEditor } from "./editor";
@@ -14,7 +13,7 @@ import { roundActions } from "./round-actions";
 import type { RoundDraft } from "./round-draft";
 import { roundWorkspace } from "./round-workspace";
 import { confirmFace } from "./sketch-controls";
-import { type FaceChoice, faceOutline, pickedFace, selectedFlatFace } from "./sketch-face";
+import { type FaceSketchChoice, faceOutline, pickedFace, selectedFlatFace } from "./sketch-face";
 import { type GuideDraft, guideModes } from "./sketch-guide-modes";
 import { emptySketch, sizingIssue, sketchCommand, type Tool } from "./sketch-input";
 import type { Drawing, DrawingOptions } from "./sketch-mode";
@@ -31,12 +30,7 @@ import {
 } from "./sketch-workspace";
 import "./sketch.css";
 
-export type SketchMode =
-  | PlaneDraft
-  | { readonly phase: "face"; readonly choice: FaceChoice; readonly open: OpenDesign; readonly base: DesignState }
-  | Drawing
-  | RoundDraft
-  | GuideDraft;
+export type SketchMode = PlaneDraft | FaceSketchChoice | Drawing | RoundDraft | GuideDraft;
 
 /** Holds only the unfinished sketch. Finish issues the same command used by other design clients. */
 export class CadSketch {
@@ -108,12 +102,13 @@ export class CadSketch {
     const open = this.host.design;
     if (!available(open) || !this.canStart()) return;
     const insertion = this.host.historyPreview.insertion;
-    const choice = insertion ? undefined : pickedFace(open);
+    const source = this.host.historyPreview.drawing ?? open.drawing;
+    const choice = pickedFace(open, source);
     if (choice) {
-      this.#show({ phase: "face", choice, open, base: open.shown.state }, ".cad-editor-sketch-use-face");
+      this.#show({ phase: "face", choice, open, base: open.shown.state, insertion }, ".cad-editor-sketch-use-face");
       return;
     }
-    this.#show({ ...newPlane(!insertion && !!selectedFlatFace(open)), insertion }, ".cad-editor-sketch-plane-choice");
+    this.#show({ ...newPlane(!!selectedFlatFace(source)), insertion }, ".cad-editor-sketch-plane-choice");
   };
 
   #useFace = () => {
@@ -121,7 +116,10 @@ export class CadSketch {
     if (mode?.phase !== "face") return;
     if (!validDraft(mode, this.host.design)) return this.cancel();
     const { plane, face } = mode.choice;
-    this.#begin(mode.open, emptySketch("rectangle", plane, face), { outline: faceOutline(mode.choice) });
+    this.#begin(mode.open, emptySketch("rectangle", plane, face), {
+      outline: faceOutline(mode.choice),
+      insertion: mode.insertion,
+    });
   };
 
   edit = (step: Step, focus?: string) => {

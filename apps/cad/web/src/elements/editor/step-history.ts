@@ -2,7 +2,9 @@ import { html, nothing, type ReactiveController } from "lit";
 import type { Step } from "../../design/design";
 import { DrawStore } from "../../open/drawing";
 import type { OpenDesign } from "../../open/open-design";
+import type { Picked } from "../../select/parts";
 import type { CadEditor } from "./editor";
+import { selectionNames } from "./selected";
 import "./step-history.css";
 
 interface Request {
@@ -31,7 +33,7 @@ function canViewAfter(open: OpenDesign, step: Step) {
   return currentDrawing(open, state.number) && at >= 0 && at < state.design.steps.length - 1;
 }
 
-/** A temporary comparison view. It owns no edits, topology references, or saved output. */
+/** A temporary comparison view with its own drawing and selection, never the saved output. */
 export class StepHistoryPreview implements ReactiveController {
   #request: Request | undefined;
 
@@ -63,6 +65,20 @@ export class StepHistoryPreview implements ReactiveController {
     if (open.editing?.readOnly || open.agent.busy) return undefined;
     const before = open.shown.state.design.steps[index + 1]?.id;
     return before ? { before, seen } : undefined;
+  }
+
+  allowsFace(part: Picked | undefined) {
+    return part?.kind === "face" && !!this.insertion && !this.host.sketching;
+  }
+
+  status() {
+    const request = this.#request;
+    if (!request) return undefined;
+    const { open, drawing } = request;
+    const picked = drawing?.selection.picked;
+    const face = picked?.length === 1 ? picked[0] : undefined;
+    const text = face && drawing ? selectionNames(open.shown, drawing).fullName(face) : "Earlier model";
+    return html`<p class="cad-editor-selection" role="status" aria-label="History selection">${text}</p>`;
   }
 
   hostUpdate() {
@@ -135,7 +151,7 @@ export class StepHistoryPreview implements ReactiveController {
       <p class="cad-editor-inspection-note">
         ${
           drawing
-            ? "Later steps stay in the list. Choose Sketch to insert an outline here, or return to latest for other edits."
+            ? "Choose Sketch to insert an outline here. Pick a flat face first to sketch on it. Later steps stay in the list."
             : "The latest model stays in view."
         }
       </p>

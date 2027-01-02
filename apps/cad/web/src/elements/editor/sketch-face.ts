@@ -1,11 +1,14 @@
+import type { DesignState } from "../../design/history";
 import type { FaceReference } from "../../design/references";
 import type { FaceFrame, Plane } from "../../engine/engine";
 import { closestPlane, faceFrame } from "../../engine/face-frame";
+import type { DrawStore } from "../../open/drawing";
 import type { OpenDesign } from "../../open/open-design";
 import { dot } from "../../section/plane";
 import { flatFace } from "../../select/face";
 import type { Model } from "../../select/parts";
 import { selectionNames } from "./selected";
+import type { SketchInsertion } from "./step-history";
 
 export interface FaceChoice {
   readonly label: string;
@@ -16,24 +19,32 @@ export interface FaceChoice {
   readonly index: number;
 }
 
+export interface FaceSketchChoice {
+  readonly phase: "face";
+  readonly choice: FaceChoice;
+  readonly open: OpenDesign;
+  readonly base: DesignState;
+  readonly insertion?: SketchInsertion | undefined;
+}
+
 export function sketchFrame(open: OpenDesign, sketch: string) {
   const { shown } = open;
   return shown.view?.number === shown.state.number && !shown.isBuilding ? shown.sketchFrames?.get(sketch) : undefined;
 }
 
-export function selectedFlatFace(open: OpenDesign) {
-  const { models, picked } = open.drawing.selection;
+export function selectedFlatFace(drawing: DrawStore) {
+  const { models, picked } = drawing.selection;
   const [part] = picked;
   const flat = flatFace(models, part);
   return picked.length === 1 && part && flat ? { part, flat } : undefined;
 }
 
 /** Only a nameable face in the current built result can start an attached sketch. */
-export function pickedFace(open: OpenDesign): FaceChoice | undefined {
+export function pickedFace(open: OpenDesign, drawing = open.drawing): FaceChoice | undefined {
   if (open.shown.state.number !== open.shown.view?.number || open.shown.isBuilding) return undefined;
-  const selected = selectedFlatFace(open);
+  const selected = selectedFlatFace(drawing);
   if (!selected) return undefined;
-  const { models } = open.drawing.selection;
+  const { models } = drawing.selection;
   const { part, flat } = selected;
   const model = models.find(({ id }) => id === part.body);
   if (!model) return undefined;
@@ -41,7 +52,7 @@ export function pickedFace(open: OpenDesign): FaceChoice | undefined {
   const frame = faceFrame(plane, flat.normal, flat.point);
   const face = part.reference;
   return frame && face?.kind === "face"
-    ? { label: selectionNames(open.shown, open.drawing).fullName(part), face, plane, frame, model, index: part.index }
+    ? { label: selectionNames(open.shown, drawing).fullName(part), face, plane, frame, model, index: part.index }
     : undefined;
 }
 
