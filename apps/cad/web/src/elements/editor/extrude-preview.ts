@@ -1,7 +1,8 @@
 import type { ViewBody } from "@prism3d/shared/viewport";
 import type { FacePreviewRefusal } from "../../build/extrude-face-preview";
 import { type Drawn, DrawStore } from "../../open/drawing";
-import { type Depth, faceInputOf, hasExtent, inputOf } from "./extrude-draft";
+import { type Depth, faceInputOf, inputOf } from "./extrude-draft";
+import { hasExtent } from "./extrude-extent";
 
 type Candidate = { readonly bodies: readonly ViewBody[]; readonly depth?: number; readonly issue?: string };
 const unavailable: Candidate = { bodies: [], issue: "This profile and depth could not make a solid." };

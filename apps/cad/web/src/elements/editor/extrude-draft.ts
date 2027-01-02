@@ -6,11 +6,10 @@ import {
   extrusionInputOf,
   faceExtrusionStep,
   throughCutVersion,
+  twoSidedVersion,
 } from "../../build/extrude";
 import type { FaceExtrudeInput } from "../../build/face-end";
 import type { Step } from "../../design/design";
-import { evaluate } from "../../design/formula/evaluate";
-import { parameterValues } from "../../design/formula/parameters";
 import type { DesignState } from "../../design/history";
 import { type FaceReference, readReference } from "../../design/references";
 import { profileIssue } from "../../engine/profile";
@@ -20,9 +19,8 @@ import { readSketch, type SketchInput, sketchInputOf } from "../../sketch/sketch
 import { namedBodies } from "./bodies";
 import type { Choice } from "./extrude-controls";
 import type { PreviewShape } from "./extrude-geometry";
-import { formulaMessage } from "./size-messages";
 import { sketchFrame } from "./sketch-face";
-import { withUnit } from "./sketch-input";
+import { sizeIn, withUnit } from "./sketch-input";
 
 export interface Editing {
   readonly open: OpenDesign;
@@ -41,6 +39,7 @@ export interface Depth extends Editing {
   readonly shape: PreviewShape;
   readonly step?: Step | undefined;
   readonly text: string;
+  readonly opposite?: string | undefined;
   readonly end?: "through" | "face" | undefined;
   readonly endFace?: FaceReference | undefined;
   readonly faceName?: string | undefined;
@@ -110,8 +109,10 @@ function profileShape(input: SketchInput, id: string, open: OpenDesign): Preview
   return frame && { ...shape, frame };
 }
 
-function savedDepth(input: ExtrudeInput | CutInput | FaceExtrudeInput): Pick<Depth, "text" | "end" | "endFace"> {
-  if (!("end" in input)) return { text: input.distance };
+function savedDepth(
+  input: ExtrudeInput | CutInput | FaceExtrudeInput,
+): Pick<Depth, "text" | "opposite" | "end" | "endFace"> {
+  if (!("end" in input)) return { text: input.distance, opposite: input.oppositeDistance };
   return { text: "10 mm", end: input.end, ...("endFace" in input && { endFace: input.endFace }) };
 }
 
@@ -157,8 +158,10 @@ function applySavedTarget(draft: Depth, input: ExtrudeInput | CutInput | FaceExt
 }
 
 /** A new cut into its support goes inward. Reopened cuts use only their stored direction. */
-export function reverseCut({ step, target, shape, reverse }: Depth) {
-  return target !== undefined && (step ? reverse === true : shape.frame?.support === target.id);
+export function reverseCut({ step, target, shape, reverse, opposite }: Depth) {
+  return (
+    opposite === undefined && target !== undefined && (step ? reverse === true : shape.frame?.support === target.id)
+  );
 }
 
 export const canChooseEnd = ({ target, step }: Depth) => !!target && (!step || step.version >= throughCutVersion);
@@ -175,9 +178,14 @@ export const faceInputOf = (draft: Depth): FaceExtrudeInput | undefined =>
     : undefined;
 
 export function inputOf(draft: Depth): ExtrudeInput | CutInput {
-  const { source, text, base, target } = draft;
+  const { source, text, opposite, base, target } = draft;
+  const { units } = base.design;
   const profile = { kind: "step", step: source.id } as const;
-  const depth = { profile, distance: withUnit(text, base.design.units) };
+  const depth = {
+    profile,
+    distance: withUnit(text, units),
+    ...(opposite !== undefined && { oppositeDistance: withUnit(opposite, units) }),
+  };
   if (!target) return depth;
   const cut = {
     profile,
@@ -187,35 +195,25 @@ export function inputOf(draft: Depth): ExtrudeInput | CutInput {
   return draft.end === "through" ? { ...cut, end: "through" } : { ...depth, ...cut };
 }
 
-export function depthValue(draft: Depth) {
-  const params = parameterValues(draft.base.design.parameters);
-  return params.ok ? evaluate(withUnit(draft.text, draft.base.design.units), "length", params.values) : undefined;
-}
-
-export function depthOf(draft: Depth) {
-  const result = depthValue(draft);
-  return result?.ok && result.value > 0 ? result.value : undefined;
-}
-
-export function depthIssue(draft: Depth) {
-  const result = depthValue(draft);
-  return result && !result.ok
-    ? formulaMessage[result.problem.reason]
-    : "Enter a depth greater than zero, for example 10 mm.";
-}
-
-/** The end condition, not an unused depth field, decides whether the draft can build. */
-export function hasExtent(draft: Depth) {
-  if (draft.end === "face") return draft.endFace !== undefined;
-  return draft.end === "through" ? canChooseEnd(draft) : depthOf(draft) !== undefined;
-}
-
-export const extentFocus = ({ end }: Depth) =>
-  end === "face" ? "#cad-extrude-face" : end === "through" ? "#cad-cut-through" : "#cad-extrude-depth";
-
 export function chooseEnd(draft: Depth, end: Depth["end"]): Depth {
   if (end === "through" && !canChooseEnd(draft)) return draft;
-  return draft.end !== end ? { ...draft, end, endFace: undefined, faceName: undefined, issue: undefined } : draft;
+  return draft.end !== end
+    ? { ...draft, end, opposite: undefined, endFace: undefined, faceName: undefined, issue: undefined }
+    : draft;
+}
+
+export function canChooseSides(draft: Depth) {
+  return draft.end === undefined && draft.step?.input["end"] === undefined;
+}
+
+export function chooseSides(draft: Depth, two: boolean) {
+  if (!canChooseSides(draft) || two === (draft.opposite !== undefined)) return draft;
+  return { ...draft, opposite: two ? sizeIn(4, draft.base.design.units) : undefined, issue: undefined };
+}
+
+function changedVersion(draft: Depth) {
+  const desired = draft.opposite !== undefined ? twoSidedVersion : draft.end === "face" ? faceExtrusionStep.version : 0;
+  return draft.step && desired > draft.step.version ? { version: desired } : {};
 }
 
 export function extrudeCommand(draft: Depth) {
@@ -226,7 +224,7 @@ export function extrudeCommand(draft: Depth) {
       type: "step.change",
       step: draft.step.id,
       input,
-      ...(face && draft.step.version < faceExtrusionStep.version && { version: faceExtrusionStep.version }),
+      ...changedVersion(draft),
     };
   const names = new Set(draft.base.design.steps.map(({ name }) => name));
   let n = 1;

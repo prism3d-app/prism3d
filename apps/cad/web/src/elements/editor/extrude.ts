@@ -5,26 +5,25 @@ import type { Step } from "../../design/design";
 import type { CadEditor } from "./editor";
 import { commitExtrusion } from "./extrude-commit";
 import * as controls from "./extrude-controls";
+import { DepthHandles } from "./extrude-depth-handles";
+import { depthPreview } from "./extrude-depth-view";
 import {
   available,
   type CutTarget,
   chooseEnd,
+  chooseSides,
   type Depth,
-  depthIssue,
   type Editing,
   existing,
-  extentFocus,
-  hasExtent,
   type Mode,
   startProfile,
   statusOf,
   targetAt,
   targetChoice,
 } from "./extrude-draft";
+import { depthIssue, extentFocus, hasExtent, type Side, usesBothDistances } from "./extrude-extent";
 import { ExtrudeFaces } from "./extrude-faces";
-import { ExtrudeHandle } from "./extrude-handle";
 import { ExtrudePreview } from "./extrude-preview";
-import { sizeIn } from "./sketch-input";
 
 /** The active tool owns a temporary drawing. Only commit sends a command to the design. */
 export class CadExtrude {
@@ -36,21 +35,10 @@ export class CadExtrude {
     () => this.host.requestUpdate(),
   );
   readonly faces: ExtrudeFaces;
-  #dragText: string | undefined;
-  readonly #handle = new ExtrudeHandle(
-    () => {
-      this.#dragText = this.#depth?.text;
-    },
-    (mm) => this.#moveTo(mm),
-    (mm) => {
-      this.#dragText = undefined;
-      this.#moveTo(mm);
-      void this.#commit();
-    },
-    () => {
-      if (this.#dragText !== undefined) this.#change(this.#dragText);
-      this.#dragText = undefined;
-    },
+  readonly #handles = new DepthHandles(
+    () => this.#depth,
+    (text, side) => this.#change(text, side),
+    () => void this.#commit(),
   );
 
   constructor(
@@ -80,8 +68,7 @@ export class CadExtrude {
     this.#returnToSizes = undefined;
     this.#preview.clear();
     this.faces.reset();
-    this.#dragText = undefined;
-    this.#handle.reset();
+    this.#handles.reset();
   }
   #show(mode: Mode, focus?: string) {
     this.#mode = mode;
@@ -106,6 +93,7 @@ export class CadExtrude {
     this.#begin({ phase: "depth", open: draft.open, base: draft.base, source, shape, text: "10 mm" });
   };
   #begin(draft: Depth, focus: string | false = extentFocus(draft)) {
+    this.#handles.reset();
     this.#preview.clear();
     this.#show(draft, focus || undefined);
     this.#preview.refresh();
@@ -117,6 +105,13 @@ export class CadExtrude {
     const next = chooseEnd(draft, end);
     if (end === "face") this.faces.open(next, draft);
     else if (next !== draft) this.#begin(next, false);
+  };
+
+  #sides = (two: boolean) => {
+    const draft = this.#depth;
+    if (!draft || draft.committing) return;
+    const next = chooseSides(draft, two);
+    if (next !== draft) this.#begin(next, false);
   };
 
   #result = (cut: boolean) => {
@@ -168,28 +163,24 @@ export class CadExtrude {
     return true;
   }
 
-  #moveTo(mm: number) {
+  #change = (text: string, side: Side) => {
     const draft = this.#depth;
-    if (draft) this.#change(sizeIn(mm, draft.base.design.units));
-  }
-
-  #change = (text: string) => {
-    const draft = this.#depth;
-    if (!draft || draft.committing || draft.text === text) return;
-    this.#show({ ...draft, text, issue: undefined });
+    if (!draft || draft.committing || draft[side] === text) return;
+    this.#show({ ...draft, [side]: text, issue: undefined });
     this.#preview.refresh();
   };
 
   #leaveDepth = (event: FocusEvent) => {
     const draft = this.#depth;
     if (!draft?.step || draft.end || draft.committing || draft.text === draft.step.input["distance"]) return;
+    if (usesBothDistances(draft)) return;
     if (this.#workingWithDepthControl(event.relatedTarget)) return;
     if (!hasExtent(draft)) this.#show({ ...draft, issue: depthIssue(draft) });
     else void this.#commit();
   };
 
   #workingWithDepthControl = (target: EventTarget | null) =>
-    this.#dragText !== undefined ||
+    this.#handles.active ||
     (target instanceof Element && target.closest(".cad-editor-extrude-arrow, .cad-editor-extrude-result"));
 
   #commit = () =>
@@ -231,7 +222,7 @@ export class CadExtrude {
         },
       });
     return html`
-      ${controls.depthPreview(view, mode, this.#handle, this.#commit)}
+      ${depthPreview(view, mode, this.#handles, this.#commit)}
       ${controls.depthControls(mode, {
         issue: this.#preview.issue(mode),
         move: this.#change,
@@ -241,6 +232,7 @@ export class CadExtrude {
         fromSizes: !!this.#returnToSizes,
         result: this.#result,
         chooseEnd: this.#end,
+        chooseSides: this.#sides,
         replaceFace: () => this.#end("face"),
         calculated: this.#preview.calculated(mode),
         ready: this.#preview.ready(mode),

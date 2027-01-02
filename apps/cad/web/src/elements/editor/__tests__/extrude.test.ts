@@ -8,16 +8,8 @@ import { EMPTY_DESIGN, type Step } from "../../../design/design";
 import { LocalWorker } from "../../../open/__tests__/workers";
 import { OpenDesign } from "../../../open/open-design";
 import { element } from "../editor";
-import {
-  canChooseEnd,
-  chooseEnd,
-  type Depth,
-  existing,
-  hasExtent,
-  inputOf,
-  profile,
-  targetsOf,
-} from "../extrude-draft";
+import { canChooseEnd, chooseEnd, type Depth, existing, inputOf, profile, targetsOf } from "../extrude-draft";
+import { hasExtent } from "../extrude-extent";
 import { extrusionGuide, inside } from "../extrude-geometry";
 import { ExtrudeHandle } from "../extrude-handle";
 
@@ -319,6 +311,122 @@ test("Cut explicitly picks its only body, previews removed material, and reopeni
   }
 });
 
+test("two distances validate independently and reopen as one undoable extrusion", async () => {
+  const { editor, open, press, needs, submit, view } = await start();
+  try {
+    await press("Profile · Rectangle");
+    await press("Two sides");
+    const first = needs.getByLabelText<HTMLInputElement>("Side 1 distance");
+    const second = needs.getByLabelText<HTMLInputElement>("Side 2 distance");
+    fireEvent.input(first, { target: { value: "12 mm / 2" } });
+    fireEvent.input(second, { target: { value: "0" } });
+    await editor.updateComplete;
+    expect(first.getAttribute("aria-invalid")).toBe("false");
+    expect(second.getAttribute("aria-invalid")).toBe("true");
+    expect(needs.getByText(/^Side 2: Enter a depth greater than zero/)).toBeTruthy();
+    expect(view.bodies).toBe(open.drawing.bodies);
+    const run = spyOn(open, "run");
+    submit();
+    expect(run).not.toHaveBeenCalled();
+
+    fireEvent.input(second, { target: { value: "3 mm" } });
+    await waitFor(() => expect(view.bodies.some(({ id }) => id === "s_preview/1")).toBe(true));
+    submit();
+    await waitFor(() => expect(!editor.extruding && !open.shown.isBuilding).toBe(true));
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(open.shown.state.design.steps[1]).toMatchObject({
+      version: 6,
+      input: { profile: { kind: "step", step: rectangle.id }, distance: "12 mm / 2", oppositeDistance: "3 mm" },
+    });
+    await press("Extrude 1");
+    expect(needs.getByLabelText<HTMLInputElement>("Side 1 distance").value).toBe("12 mm / 2");
+    expect(needs.getByLabelText<HTMLInputElement>("Side 2 distance").value).toBe("3 mm");
+    fireEvent.keyDown(needs.getByLabelText("Side 2 distance"), { key: "Escape" });
+    await editor.updateComplete;
+    await press("Undo");
+    await waitFor(() => expect(open.shown.state.design.steps).toEqual([rectangle]));
+  } finally {
+    open.close();
+  }
+});
+
+test("dragging the opposite handle only changes its own field and cancel restores its expression", async () => {
+  const { editor, open, press, needs } = await start();
+  try {
+    await press("Profile · Rectangle");
+    await press("Two sides");
+    const field = needs.getByLabelText<HTMLInputElement>("Side 2 distance");
+    fireEvent.input(field, { target: { value: "8 mm / 2" } });
+    await editor.updateComplete;
+    const select = (side: number) => needs.getByRole("button", { name: `Side ${side} distance handle`, hidden: true });
+    const first = select(1);
+    const second = select(2);
+    const other = spyOn(first, "setPointerCapture").mockImplementation(() => undefined);
+    spyOn(second, "setPointerCapture").mockImplementation(() => undefined);
+    const pointer = { clientX: 120, clientY: 120, pointerId: 1, button: 0 };
+    fireEvent.pointerDown(second, pointer);
+    fireEvent.pointerDown(first, { ...pointer, pointerId: 2 });
+    expect(other).not.toHaveBeenCalled();
+    fireEvent.pointerMove(second, { ...pointer, clientY: 150 });
+    await editor.updateComplete;
+    expect(field.value).not.toBe("8 mm / 2");
+    expect(needs.getByLabelText<HTMLInputElement>("Side 1 distance").value).toBe("10 mm");
+    fireEvent.pointerCancel(second, pointer);
+    await editor.updateComplete;
+    expect(field.value).toBe("8 mm / 2");
+    fireEvent.pointerDown(second, pointer);
+    fireEvent.pointerUp(second, { ...pointer, clientY: 150 });
+    await waitFor(() => expect(open.shown.state.design.steps).toHaveLength(2));
+    expect(open.shown.state.design.steps[1]?.input["distance"]).toBe("10 mm");
+  } finally {
+    open.close();
+  }
+});
+
+test("a reopened Cut upgrades to two sides and returns to one side without losing its target", async () => {
+  const hole = circleAt(10);
+  const cut: Step = {
+    ...plate,
+    id: "s_pocket",
+    name: "Pocket",
+    version: 2,
+    input: { profile: { kind: "step", step: hole.id }, target: { kind: "body", body: "s_plate/1" }, distance: "4 mm" },
+  };
+  const { editor, open, press, needs, submit, view } = await start([rectangle, plate, hole, cut]);
+  try {
+    await press("Cancel Extrude");
+    await press("Pocket");
+    await press("Two sides");
+    expect(needs.getByLabelText<HTMLInputElement>("Side 2 distance").value).toBe("4 mm");
+    await waitFor(() => expect(view.bodies.some(({ translucent }) => translucent)).toBe(true));
+    const run = spyOn(open, "run");
+    submit();
+    await waitFor(() =>
+      expect(run).toHaveBeenCalledWith({
+        type: "step.change",
+        step: cut.id,
+        version: 6,
+        input: { ...cut.input, oppositeDistance: "4 mm" },
+      }),
+    );
+    expect(await run.mock.results[0]?.value).toEqual({ ok: true, value: [] });
+    await waitFor(() => expect(open.shown.state.design.steps[3]?.version).toBe(6));
+    await waitFor(() => expect(!editor.extruding && !open.shown.isBuilding).toBe(true));
+    expect(open.shown.state.design.steps[3]).toMatchObject({
+      version: 6,
+      input: { ...cut.input, oppositeDistance: "4 mm" },
+    });
+    await press("Pocket");
+    await press("One side");
+    expect(needs.queryByLabelText("Side 2 distance")).toBeNull();
+    expect(needs.getByLabelText<HTMLInputElement>("Depth").value).toBe("4 mm");
+    submit();
+    await waitFor(() => expect(open.shown.state.design.steps[3]).toEqual({ ...cut, version: 6 }));
+  } finally {
+    open.close();
+  }
+});
+
 test("Cut can back out of target picking, and a refusal sends no command", async () => {
   const { editor, open, press, needs, submit, depth, view } = await start([rectangle, plate, circleAt(40)]);
   try {
@@ -520,7 +628,7 @@ test("a line profile is selectable inside its polygon and places the inward hand
 });
 
 test("the depth handle previews, commits on release and restores on capture loss", () => {
-  const begin = spyOn({ call: () => undefined }, "call");
+  const begin = spyOn({ call: () => true }, "call");
   const move = spyOn({ call: (_depth: number) => undefined }, "call");
   const commit = spyOn({ call: (_depth: number) => undefined }, "call");
   const restore = spyOn({ call: () => undefined }, "call");

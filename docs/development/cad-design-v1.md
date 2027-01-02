@@ -563,6 +563,11 @@ to version 6 in the same `step.change` as the complete replacement input. Ordina
 opening/saving keep the saved version. Removing `oppositeDistance` in a version 6 edit returns
 to one-sided behavior without downgrading the step.
 
+In the editor, **Two sides** is a fixed-distance choice. Each handle changes only its own
+field and cancellation restores that field's exact formula. Both fields are validated before
+one commit; a bad side hides the temporary result. Reopening reads both formulas. Returning
+to **One side** removes the second formula without changing the chosen cut target.
+
 Cut previews render the intersection of the tool and the explicitly selected target, not the whole
 tool. When editing an existing cut, preview uses the target immediately before that step so it does
 not cut the already-cut result. The sketch, target and direction stay fixed while editing the depth; downstream
