@@ -142,6 +142,10 @@ function savedFilaments(parts: Plate["filaments"] = []) {
   };
 }
 
+function drawable(geometry: readonly Leaf[]) {
+  return geometry.length > 0 && geometry.every(({ at }) => drawablePlacement(at));
+}
+
 function placements(
   { plate, parts }: ProjectedPlate,
   sources: ReadonlyMap<number, PartSource>,
@@ -158,7 +162,7 @@ function placements(
   for (const part of parts) {
     const { source, origin } = placementSource(part, sources, ancestryOf);
     const geometry = leaves(part);
-    if (!geometry.length || !geometry.every(({ at }) => drawablePlacement(at))) {
+    if (!drawable(geometry)) {
       loss.source(source.name)("", `Unrepresentable placement: ${named(part)}`);
       continue;
     }

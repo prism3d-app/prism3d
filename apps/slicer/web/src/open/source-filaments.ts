@@ -15,16 +15,14 @@ export function objectSlot(project: Project, object: number) {
 const savedSlots = new WeakMap<RestoredManifest, ReadonlyMap<number, number>>();
 
 function savedSlot(manifest: RestoredManifest, index: number) {
-  let slots = savedSlots.get(manifest);
-  if (!slots) {
-    const entries = new Map<number, number>();
-    for (const { parts } of manifest.plates) {
-      for (const { item, filament } of parts) if (filament !== undefined) entries.set(item, filament);
-    }
-    savedSlots.set(manifest, entries);
-    slots = entries;
+  const slots = savedSlots.get(manifest);
+  if (slots) return slots.get(index);
+  const entries = new Map<number, number>();
+  for (const { parts } of manifest.plates) {
+    for (const { item, filament } of parts) if (filament !== undefined) entries.set(item, filament);
   }
-  return slots.get(index);
+  savedSlots.set(manifest, entries);
+  return entries.get(index);
 }
 
 export function sourceFilament(model: Model, part: Occurrence) {
@@ -56,7 +54,8 @@ function meshSlots(layers: Layers) {
 }
 
 export function paintedFilaments(model: Model, part: Occurrence) {
-  if (model.format !== "3mf" || part.kind !== "3mf") return;
+  // Review counts only printable uses; the writer still retains every source face.
+  if (!part.printable || model.format !== "3mf" || part.kind !== "3mf") return;
   const slots = new Set<number>();
   for (const { mesh } of part.item.parts) {
     const layers = model.project.paint.get(mesh);
