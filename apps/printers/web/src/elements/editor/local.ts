@@ -196,7 +196,7 @@ export class LocalEditor {
     const options = catalog.filter((model) => model.protocol === protocol);
     const canLink = types.some((type) => type.protocol === "prusalink");
     return html`
-      ${this.choosingPrusa ? prusaChoice(canLink, this.leavePrusaChoice, this.openPrusa) : nothing}
+      ${this.choosingPrusa ? prusaChoice(this.host.id, canLink, this.leavePrusaChoice, this.openPrusa) : nothing}
       <section ?data-unsaved=${this.bambu.staged} ?hidden=${this.choosingPrusa || this.bambu.step.kind !== "fields" || Boolean(this.bambu.manual)}>
         ${localHeading(this.initial, type)}
         <form class="printers-editor-form" data-details @submit=${(event: Event) => this.submit(event, bambu)}
