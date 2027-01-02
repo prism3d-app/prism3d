@@ -238,6 +238,13 @@ fn dual_external_routes_follow_wire_ids_not_order_or_the_active_extruder() {
         Some(NozzlePlan::Unresolved),
         "a saved model label is not a matching device identity",
     );
+    print["device"]["extruder"]["info"] = json!([{"id": 0}, {"id": 0}]);
+    assert_eq!(
+        nozzle_plan(&print, "bambu-h2d", "094-TEST", grams.clone()),
+        Some(NozzlePlan::Unresolved),
+        "a dual feed must not be routed from two reports for the same extruder",
+    );
+    print["device"]["extruder"]["info"] = json!([{"id": 0}, {"id": 1}]);
     print["mapping"] = json!([0xFF00, 0xFFFF, 0]);
     print["ams"] = json!({"ams":[{"id":"0", "tray":[{"id":"0","tray_type":"PLA"}]}]});
     assert_eq!(
