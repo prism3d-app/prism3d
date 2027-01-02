@@ -10,7 +10,7 @@ import {
   optional,
 } from "@prism3d/shared/cad/shape";
 import { type Change, type Context, changed, command, placed, replace, without } from "./change";
-import { brokenSteps } from "./checks";
+import { newlyBrokenSteps } from "./checks";
 import { bodyStep, type Design, isStepId, MAX_STEPS, type Step } from "./design";
 import type { Leaf } from "./fields";
 import { type Reference, sameReference, sourcesOf, stepsNamedBy } from "./references";
@@ -51,8 +51,7 @@ function badReference({ steps }: Design, step: Step, before: readonly Reference[
 /** Refuse a change that breaks steps, unless the sender has seen which and accepts it. */
 function unlessBroken(before: Design, after: Design, types: StepTypes, allowed = false): Outcome<Change> {
   if (allowed) return changed(after);
-  const already = brokenSteps(before.steps, types);
-  const steps = [...brokenSteps(after.steps, types)].filter((id) => !already.has(id));
+  const steps = newlyBrokenSteps(before.steps, after.steps, types);
   return steps.length ? refuse({ code: "in-use", steps, parameters: [] }) : changed(after);
 }
 

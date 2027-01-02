@@ -199,6 +199,12 @@ Steps run in order. A step may use only what earlier steps made. Turning a step 
 Renaming from the Steps tree sends a name-only `step.change`. The step ID and inputs stay the same,
 so references and evaluated geometry stay the same. The change is one ordinary undo entry.
 
+Turn off and Turn back on send an enabled-only `step.change`. The turn-off dialog uses the
+same newly-broken dependency check as the command. Confirmation is bound to the design state
+the dialog reviewed; only confirmation with listed consequences can opt into `allowBroken`.
+The disabled step stays in history with its inputs unchanged. A failed rebuild keeps the last
+good result visible, and the imported fixed first step cannot be turned off.
+
 `type` and `version` say how to read `input`. A built-in type is one word. A plugin's type is `<plugin>/<type>`. The feature that adds a type writes down its inputs here before building it, and gives it a new `version` when their meaning changes. In code, a type is its fields and a `run` function, made with `buildStep`. `run` gets the input with its formulas worked out.
 
 | Type | Feature |

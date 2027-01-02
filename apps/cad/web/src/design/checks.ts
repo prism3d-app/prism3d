@@ -45,3 +45,8 @@ export function brokenSteps(steps: readonly Step[], types: StepTypes): ReadonlyS
   }
   return broken;
 }
+
+export function newlyBrokenSteps(before: readonly Step[], after: readonly Step[], types: StepTypes) {
+  const already = brokenSteps(before, types);
+  return [...brokenSteps(after, types)].filter((id) => !already.has(id));
+}
