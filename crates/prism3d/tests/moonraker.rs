@@ -668,6 +668,11 @@ async fn adding_a_u1_records_factory_fittings_without_purchase_data_and_editing_
         204
     );
     assert_eq!(parts(&app).await, seeded);
+    assert_fitted_source_follows_moves(&app, plate).await;
+    assert_eq!(remove(&app, id).await.status(), 409);
+}
+
+async fn assert_fitted_source_follows_moves(app: &App, plate: &Value) {
     let plate_path = format!(
         "{}/api/printers/parts/{}",
         app.url,
@@ -680,7 +685,7 @@ async fn adding_a_u1_records_factory_fittings_without_purchase_data_and_editing_
         .await
         .unwrap();
     assert_eq!(recataloged.status(), 204);
-    let listed = parts(&app).await;
+    let listed = parts(app).await;
     let edited_plate = listed
         .iter()
         .find(|part| part["id"] == plate["id"])
@@ -694,7 +699,7 @@ async fn adding_a_u1_records_factory_fittings_without_purchase_data_and_editing_
         .await
         .unwrap();
     assert_eq!(removed_from_printer.status(), 204);
-    let listed = parts(&app).await;
+    let listed = parts(app).await;
     let held_plate = listed
         .iter()
         .find(|part| part["id"] == plate["id"])
@@ -707,7 +712,7 @@ async fn adding_a_u1_records_factory_fittings_without_purchase_data_and_editing_
         .await
         .unwrap();
     assert_eq!(refitted.status(), 204);
-    let listed = parts(&app).await;
+    let listed = parts(app).await;
     assert_eq!(
         listed
             .iter()
@@ -715,7 +720,6 @@ async fn adding_a_u1_records_factory_fittings_without_purchase_data_and_editing_
             .unwrap()["fitted_source"]["kind"],
         "person"
     );
-    assert_eq!(remove(&app, id).await.status(), 409);
 }
 
 fn edit_body(name: &str, address: &str) -> Value {
