@@ -3,7 +3,7 @@ import { isRecord } from "@prism3d/shared/cad/shape";
 import type { Design, Step } from "../design/design";
 import { type Body, type Engine, EngineFailure, type Profile } from "../engine/engine";
 import { type CutInput, extrudeStep, fixedExtent, previewStep, readCutInput } from "./extrude";
-import { type CutRefusal, cutRemainder, cutTool } from "./extrusion-solid";
+import { type CutRefusal, cutRemainder, cutTool, type FixedExtent } from "./extrusion-solid";
 import { NOTHING, type Shapes } from "./site";
 
 export type CutPreviewRefused = { readonly status: "refused"; readonly reason: CutRefusal | "unavailable" };
@@ -68,10 +68,21 @@ export function drawCut(
 ): { readonly status: "ready"; readonly bodies: readonly ResultBody[] } | CutPreviewRefused {
   const end = "end" in input ? input.end : fixedExtent(design, input);
   if (end === undefined) return CUT_UNAVAILABLE;
-  const step = previewStep(design);
+  return drawCutExtent(engine, previewStep(design), original, profile, end, input.reverse, tolerance);
+}
+
+export function drawCutExtent(
+  engine: Engine,
+  step: string,
+  original: Body,
+  profile: Profile,
+  end: FixedExtent | "through",
+  reverse: boolean | undefined,
+  tolerance: number,
+): { readonly status: "ready"; readonly bodies: readonly ResultBody[] } | CutPreviewRefused {
   const temporary: Body[] = [];
   try {
-    const tool = cutTool(engine, step, profile, original, end, input.reverse);
+    const tool = cutTool(engine, step, profile, original, end, reverse);
     if (typeof tool === "string") return { status: "refused", reason: tool };
     return drawRemoval(engine, original, tool, step, tolerance, temporary);
   } catch (error) {

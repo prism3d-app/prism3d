@@ -69,6 +69,74 @@ async function measure(model: OpenDesign, number: number, id = "s_face/1") {
   return result;
 }
 
+test("previews an exact named end face and reopens against the bodies before the saved step", async () => {
+  const model = opening();
+  try {
+    await measure(model, 1, "s_solid/1");
+    const shown = model.drawing.bodies;
+    const picking = await model.prepareExtrudeFace(1);
+    expect(picking).toMatchObject({ status: "ready", bodies: [{ id: "s_solid/1" }] });
+    expect(await model.previewExtrudeFace(1, input)).toMatchObject({
+      status: "ready",
+      depth: 6,
+      drawing: { status: "ready", bodies: [{ id: "s_preview/1" }] },
+    });
+    for (const [face, reason] of [
+      ["s_solid/start", "not-ahead"],
+      ["s_solid/side/left", "not-parallel"],
+      ["s_solid/lost", "missing"],
+    ] as const) {
+      expect(await model.previewExtrudeFace(1, { ...input, endFace: { kind: "face", face } })).toEqual({
+        status: "refused",
+        reason,
+      });
+    }
+    expect(model.drawing.bodies).toBe(shown);
+    expect(await model.run(add)).toMatchObject({ ok: true });
+    await measure(model, 2);
+    expect(await model.prepareExtrudeFace(1)).toBeUndefined();
+    expect(await model.prepareExtrudeFace(2, add.id)).toMatchObject({
+      status: "ready",
+      bodies: [{ id: "s_solid/1" }],
+    });
+    expect(await model.previewExtrudeFace(2, input, add.id)).toMatchObject({ status: "ready", depth: 6 });
+    expect(await model.prepareExtrudeFace(2, stock.id)).toBeUndefined();
+  } finally {
+    model.close();
+  }
+});
+
+test("undo after a failed rebuild restores the last published end-face preview site", async () => {
+  const model = opening();
+  try {
+    await measure(model, 1, "s_solid/1");
+    expect(await model.run(add)).toMatchObject({ ok: true });
+    await measure(model, 2);
+    const original = model.drawing.bodies;
+    expect(
+      await model.run({
+        type: "group",
+        commands: [
+          { type: "step.change", step: solid.id, input: { ...solid.input, distance: "10 mm" } },
+          {
+            type: "step.change",
+            step: add.id,
+            input: { ...input, endFace: { kind: "face", face: "s_solid/start" } },
+          },
+        ],
+      }),
+    ).toMatchObject({ ok: true });
+    await waitFor(() => expect(model.shown.failures.has(add.id)).toBe(true));
+    expect(model.drawing.bodies).toBe(original);
+    expect(await model.previewExtrudeFace(3, input, add.id)).toMatchObject({ status: "ready", depth: 10 });
+    model.undo();
+    await measure(model, 4);
+    expect(await model.previewExtrudeFace(4, input, add.id)).toMatchObject({ status: "ready", depth: 6 });
+  } finally {
+    model.close();
+  }
+});
+
 test("rebuilds to the named plane as it moves even when the profile is outside the face boundary", async () => {
   const model = opening();
   try {
@@ -129,6 +197,12 @@ test("repairing an end face rejects past and tilted planes without changing the 
     };
     expect(await model.run(change)).toMatchObject({ ok: true });
     await waitFor(() => expect(model.shown.repair).toEqual({ step: add.id, field: "input.endFace" }));
+    expect(await model.prepareExtrudeFace(3)).toBeUndefined();
+    expect(await model.prepareExtrudeFace(3, add.id)).toMatchObject({
+      status: "ready",
+      bodies: [{ id: "s_solid/1" }],
+    });
+    expect(await model.previewExtrudeFace(3, input, add.id)).toMatchObject({ status: "ready", depth: 6 });
     const packet = await model.prepareFaceRepair(3);
     if (packet?.status !== "ready") throw new Error("Expected the geometry before the failed step");
     expect(packet.bodies.map(({ id }) => id)).toEqual(["s_solid/1"]);
@@ -170,22 +244,23 @@ test("a reversed cut from the stock cap uses the bottom plane and keeps the targ
     },
   };
   const model = opening({ ...saved, steps: [stock, solid, onTop] });
+  const cut: FaceExtrudeInput = {
+    end: "face",
+    profile: { kind: "step", step: onTop.id },
+    endFace: { kind: "face", face: "s_solid/start" },
+    reverse: true,
+    target: { kind: "body", body: "s_solid/1" },
+  };
   try {
     await measure(model, 1, "s_solid/1");
-    expect(
-      await model.run({
-        ...add,
-        input: {
-          end: "face",
-          profile: { kind: "step", step: onTop.id },
-          endFace: { kind: "face", face: "s_solid/start" },
-          reverse: true,
-          target: { kind: "body", body: "s_solid/1" },
-        },
-      }),
-    ).toMatchObject({ ok: true });
+    expect(await model.run({ ...add, input: cut })).toMatchObject({ ok: true });
     expect((await measure(model, 2, "s_solid/1")).volumeMm3).toBeCloseTo(480 - 24 * Math.PI);
     expect(model.shown.view?.bodies).toEqual(["s_solid/1"]);
+    expect(await model.previewExtrudeFace(2, cut, add.id)).toMatchObject({
+      status: "ready",
+      depth: 6,
+      drawing: { status: "ready", bodies: [{ id: "s_preview/1" }, { id: "s_preview/2" }] },
+    });
     model.undo();
     expect((await measure(model, 3, "s_solid/1")).volumeMm3).toBeCloseTo(480);
   } finally {
