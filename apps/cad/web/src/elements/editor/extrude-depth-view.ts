@@ -1,3 +1,4 @@
+import type { Sight } from "@prism3d/shared/viewport";
 import type { ViewportView } from "@prism3d/shared/viewport-view";
 import { html, nothing, svg } from "lit";
 import { MAX_FORMULA_LENGTH } from "../../design/formula/tokens";
@@ -22,17 +23,22 @@ function separateHandles(
   ] as const;
 }
 
-export function depthPreview(view: ViewportView | undefined, draft: Depth, handles: DepthHandles, submit: () => void) {
-  if (draft.end) return nothing;
-  const canvas = view?.querySelector("canvas");
-  const sight = view?.sight;
-  if (!canvas || !sight) return nothing;
+function guidesOf(draft: Depth, sight: Sight) {
   const depth = depthOf(draft) ?? 0;
   const opposite = depthOf(draft, "opposite") ?? 0;
   const first = extrusionGuide(draft.shape, depth, sight, reverseCut(draft));
   const second = draft.opposite !== undefined ? extrusionGuide(draft.shape, opposite, sight, true) : undefined;
   const [front, back] = second ? separateHandles(first.handle, second.handle) : [first.handle, undefined];
+  return { depth, opposite, first, second, front, back };
+}
+
+export function depthPreview(view: ViewportView | undefined, draft: Depth, handles: DepthHandles, submit: () => void) {
+  if (draft.end) return nothing;
+  const canvas = view?.querySelector("canvas");
+  const sight = view?.sight;
+  if (!canvas || !sight) return nothing;
   const { clientWidth: width, clientHeight: height } = canvas;
+  const { depth, opposite, first, second, front, back } = guidesOf(draft, sight);
   const title = draft.target ? "Drag to set depth; release to cut" : undefined;
   return html`
     ${

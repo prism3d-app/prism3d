@@ -12,6 +12,12 @@ interface Drag {
   readonly handle: Handle;
 }
 
+const submitOnEnter = (submit: () => void) => (event: KeyboardEvent) => {
+  if (event.key !== "Enter" || event.repeat) return;
+  event.preventDefault();
+  submit();
+};
+
 export class ExtrudeHandle {
   #drag: Drag | undefined;
 
@@ -83,12 +89,7 @@ export class ExtrudeHandle {
       aria-label=${side ? `${side} distance handle` : "Extrusion depth handle"} title=${title}
       @pointerdown=${(event: PointerEvent) => this.#start(event, handle, depth)}
       @pointermove=${this.#moving} @pointerup=${this.#release} @pointercancel=${this.#cancel}
-      @lostpointercapture=${this.#cancel}
-      @keydown=${(event: KeyboardEvent) => {
-        if (event.key !== "Enter" || event.repeat) return;
-        event.preventDefault();
-        submit();
-      }}>
+      @lostpointercapture=${this.#cancel} @keydown=${submitOnEnter(submit)}>
       <svg viewBox="0 0 54 20" aria-hidden="true">
         <circle cx="3" cy="10" r="3" fill="currentColor" />
         <path d="M3 10H48" stroke="currentColor" stroke-width="3" />
