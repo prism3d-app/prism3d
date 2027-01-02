@@ -26,6 +26,12 @@ Rebuild time depends on the part and your computer.
 - A change to a late step is much quicker than one to an early step, because CAD only redoes the steps from there on. Put details that you change often near the end.
 - To make several changes, choose **Stop** first and **Update** once at the end.
 
+## Turn a step off without deleting it
+
+Open **Step actions** next to the step and choose **Turn off…**. Check which later steps would break, then choose **Turn off step** or **Cancel**. The step stays in **Steps** with its settings intact, but CAD does not run it.
+
+Choose **Turn back on** from the same menu to run it again. **Undo** reverts either change. If a later step fails, CAD keeps the last good model visible. A fixed imported original cannot be turned off. The eye button only hides a sketch; it does not change what CAD builds.
+
 ## If a step fails
 
 A change can make a later step impossible. CAD then shows which step failed and why, and marks it **Failed** in the list. The last good model stays in view. When several steps fail, start with the one in the message. The others may only need that one.

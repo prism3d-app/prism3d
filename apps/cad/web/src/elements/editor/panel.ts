@@ -81,6 +81,7 @@ function sketchEye(sketches: SketchVisibility, { id, name }: Step, changed: () =
 }
 
 function stepDetail(step: Step, { agentEdited }: OpenDesign["shown"]["state"]) {
+  if (!step.enabled) return "Turned off";
   if (agentEdited?.includes(step.id)) return "Edited by Agent";
   return STEP_TYPES.find(step)?.fixedFirst ? "Fixed original" : undefined;
 }
@@ -115,7 +116,7 @@ export function panel(open: OpenDesign, tree: BodyTree, opts: PanelOptions) {
                     value: stepDetail(step, shown.state),
                     isFailed: failures.has(step.id),
                     isRepairing: step.id === repairing,
-                    edit: modeling ? undefined : edit(step),
+                    edit: modeling || !step.enabled ? undefined : edit(step),
                     actions: actions(step),
                     visibility:
                       !modeling && !repair.phase && sketches.has(step) ? sketchEye(sketches, step, changed) : undefined,

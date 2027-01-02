@@ -57,7 +57,7 @@ cad-editor .cad-editor-more-note {
 }
 
 cad-editor .cad-editor-export,
-cad-editor .cad-editor-rename-step {
+cad-editor .cad-editor-step-dialog {
   box-sizing: border-box;
   max-width: none;
   padding: var(--space-24);
@@ -72,13 +72,13 @@ cad-editor .cad-editor-export {
 }
 
 cad-editor .cad-editor-export[open],
-cad-editor .cad-editor-rename-step[open] {
+cad-editor .cad-editor-step-dialog[open] {
   display: grid;
   gap: var(--space-16);
 }
 
 cad-editor .cad-editor-export::backdrop,
-cad-editor .cad-editor-rename-step::backdrop {
+cad-editor .cad-editor-step-dialog::backdrop {
   background: color-mix(in srgb, var(--scrim) 45%, transparent);
 }
 
