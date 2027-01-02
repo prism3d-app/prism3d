@@ -97,6 +97,25 @@ test("a return to a loading fleet focuses its heading until the advertised entry
   await waitFor(() => expect(document.activeElement === header).toBe(true));
 });
 
+test("Fitted opens an inventory-only view and Close restores focus to that printer card", async () => {
+  setReleaseSession({ epoch: 1, access: monitor });
+  const { page } = await mount(
+    {
+      [fleetRoute]: { body: [a] },
+      "GET /api/printers/parts/fitted": { body: [] },
+      "GET /api/printers/parts": { body: [] },
+    },
+    "printers-workshop",
+  );
+  const opener = await page.findByRole("button", { name: "Fitted parts for Atlas" });
+  fireEvent.click(opener);
+  const fitted = within(await page.findByRole("region", { name: "Fitted · Atlas" }));
+  await fitted.findByText("Plate · Not recorded");
+  expect(page.queryByRole("article", { name: "Atlas" })).toBeNull();
+  fireEvent.click(fitted.getByRole("button", { name: "Close" }));
+  await waitFor(() => expect(document.activeElement).toBe(opener));
+});
+
 test("history returns focus to the fleet heading if the restored list no longer offers history", async () => {
   const { api, page } = await mountHistory();
   fireEvent.click(await page.findByRole("button", entry));

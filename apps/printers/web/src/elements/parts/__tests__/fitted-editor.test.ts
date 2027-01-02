@@ -44,6 +44,7 @@ test("the fitted screen changes only a reviewed stock plate and keeps its record
     { ...stock, details: { ...stock.details, name: "Retired plate" }, place: { kind: "retired" } },
   ];
   const requests: string[] = [];
+  const saving = Promise.withResolvers<Response>();
   let rows = [stock, current, ...excluded];
   const { screen, node } = mountParts(
     (url, init) => {
@@ -57,7 +58,7 @@ test("the fitted screen changes only a reviewed stock plate and keeps its record
         replacement: { id: current.id, revision: 4 },
       });
       rows = [{ ...stock, place: bed }];
-      return new Response(null, { status: 204 });
+      return saving.promise;
     },
     admin,
     atlas,
@@ -70,6 +71,8 @@ test("the fitted screen changes only a reviewed stock plate and keeps its record
   expect(picker.getByText("Rack 1 · 0 prints")).toBeDefined();
   for (const part of excluded) expect(picker.queryByText(part.details.name)).toBeNull();
   await click(screen, /^Smooth PEI/);
+  await waitFor(() => expect(picker.getByRole("button", { name: "Cancel" }).hasAttribute("disabled")).toBe(true));
+  saving.resolve(new Response(null, { status: 204 }));
   const receipt = within(await screen.findByRole("region", { name: "Plate changed" }));
   expect(receipt.getByText("Smooth PEI is on Atlas. Textured PEI went back to Rack 2.")).toBeDefined();
   await click(screen, "Back to fitted");
@@ -122,4 +125,22 @@ test("the picker does not choose which of several recorded plate placements to r
     "Review the bed and its recorded placements in Parts & supplies before changing the plate here.",
   );
   expect(screen.queryByRole("button", { name: /^Plate/ })).toBeNull();
+});
+
+test("with no spare plate the chooser links to Parts & supplies and Cancel leaves inventory alone", async () => {
+  const requests: string[] = [];
+  const { screen } = mountParts(
+    (url, init) => {
+      requests.push(init.method ?? "GET");
+      return url === partsUrl ? Response.json([current]) : missing();
+    },
+    admin,
+    atlas,
+  );
+  await click(screen, /^Plate · Textured PEI/);
+  await screen.findByText("No other stock plates are listed for this printer.");
+  expect(screen.getByRole("link", { name: "A plate that isn’t listed" }).getAttribute("href")).toBe("/printers/parts");
+  await click(screen, "Cancel");
+  await screen.findByRole("heading", { name: "Fitted · Atlas" });
+  expect(requests).toEqual(["GET"]);
 });
