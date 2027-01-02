@@ -1,4 +1,5 @@
-import { type Depth, depthIssue, type Editing, extentFocus, extrudeCommand, hasExtent } from "./extrude-draft";
+import { type Depth, type Editing, extrudeCommand } from "./extrude-draft";
+import { depthIssue, extentFocus, hasExtent } from "./extrude-extent";
 import type { ExtrudePreview } from "./extrude-preview";
 
 interface CommitSite {

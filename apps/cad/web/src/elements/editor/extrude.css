@@ -28,7 +28,7 @@ cad-editor .cad-editor-extrude-card[data-fixed-edit] {
   overflow-wrap: anywhere;
 }
 
-cad-editor .cad-editor-extrude-fields[data-fixed-edit] {
+cad-editor .cad-editor-extrude-fields[data-stacked] {
   grid-template-columns: minmax(0, 1fr);
   width: 100%;
 }
@@ -96,4 +96,17 @@ cad-editor .cad-editor-extrude-arrow:active {
 
 cad-editor .cad-editor-extrude-arrow:focus-visible {
   outline: 2px solid var(--on-scrim);
+}
+
+cad-editor .cad-editor-extrude-handle-side {
+  position: absolute;
+  inset-inline-start: 0;
+  inset-block-start: 100%;
+  transform: rotate(var(--cad-extrude-unturn));
+  width: max-content;
+  padding: var(--space-4);
+  border-radius: var(--radius-sm);
+  color: var(--on-scrim);
+  background: var(--scrim);
+  font: var(--type-secondary);
 }

@@ -22,6 +22,14 @@ If the outline isn't usable, choose **Edit sketch** to fix it before extruding.
 
 The cut keeps the body's name. If it misses the body, only touches it, would remove it entirely, or would split it into several bodies, adjust the sketch or depth, or start a cut with a different target.
 
+## Set a distance on each side of the sketch
+
+For a fixed-distance **New body** or **Cut**, choose **Two sides**. **Side 1 distance** goes along the sketch normal; **Side 2 distance** goes the other way. Both distances must be positive. Type a length or formula in either field, or drag its labeled handle. Changing one side does not change the other.
+
+Press Enter or release a handle to apply the preview as one step. Escape cancels and **Undo** reverts the whole change. Reopen the step from **Steps** to review both distances. Choose **One side** to remove the second distance. This keeps the first distance and, for **Cut**, keeps the same target body.
+
+If one distance is invalid or a cut cannot remove material, CAD leaves the saved step and the last good model unchanged. Correct the field or cancel.
+
 ## End an extrusion at a face
 
 Choose **Up to face** for **New body** or **Cut**. Pick a flat face on the model or under **Bodies**. It must be parallel to the sketch and ahead of it in the extrusion direction. The face can belong to another body; for **Cut**, it does not replace the body you chose to cut.
@@ -41,9 +49,7 @@ The angle must be above 0° and at most 360°. The axis can touch the profile bu
 
 ## Which solid controls are available?
 
-The editor creates one-sided **New body** extrusions using **Depth** or **Up to face**, one-sided cuts using **Depth**, **Up to face**, or **Through all**, and **New body** revolves. It doesn't offer a second depth or general body union and intersection.
-
-CAD can rebuild a compatible saved extrusion or cut that already uses a second depth, but the editor cannot change that two-sided extent yet.
+The editor creates one- or two-sided fixed-distance extrusions and cuts, one-sided **Up to face** extrusions and cuts, one-sided **Through all** cuts, and **New body** revolves. It does not combine two sides with another end condition or offer general body union and intersection.
 
 ## Ask the CAD Agent to change a depth
 
