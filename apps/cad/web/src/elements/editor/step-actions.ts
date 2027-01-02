@@ -5,7 +5,7 @@ import type { Step } from "../../design/design";
 import type { OpenDesign } from "../../open/open-design";
 import { STEP_TYPES } from "../../step-types";
 import type { CadEditor } from "./editor";
-import { renameDialog, showStepDialog, type StepToggle, toggleDialog } from "./step-action-dialogs";
+import { renameDialog, type StepToggle, showStepDialog, toggleDialog } from "./step-action-dialogs";
 import { moveMenuFocus, showStepMenu, stepMenu, stepMenuTrigger } from "./step-action-menu";
 import "./step-actions.css";
 
