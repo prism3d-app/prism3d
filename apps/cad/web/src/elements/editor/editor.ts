@@ -169,7 +169,7 @@ export class CadEditor extends LitElement {
   };
 
   #dismissDraft(event: KeyboardEvent) {
-    if (this.historyPreview.active) return this.historyPreview.escape(event);
+    if (this.historyPreview.active) return this.#model.sketch.escape(event) || this.historyPreview.escape(event);
     return this.#export.escape(event) || this.#model.escape(event) || this.#sizes.escape(event);
   }
 
@@ -210,7 +210,7 @@ export class CadEditor extends LitElement {
         open: this.#close,
         save: this.#save,
       })}
-      ${editorTools(drafting ? undefined : hasPanel, this.#togglePanel, this.historyPreview.active ? [] : [...this.#tools(), this.#agent.tool(design, drafting)])}
+      ${editorTools(drafting ? undefined : hasPanel, this.#togglePanel, this.historyPreview.active ? [this.#model.sketch.tool()] : [...this.#tools(), this.#agent.tool(design, drafting)])}
       <section class="cad-editor-view" aria-label="Design" aria-busy=${shown.isBuilding}>
         <div ?hidden=${this.#model.sketch.coversModel}>
           ${this.#viewport.render()}

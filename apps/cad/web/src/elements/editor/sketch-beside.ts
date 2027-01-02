@@ -22,7 +22,7 @@ export function saved({ draft, source }: Beside) {
 /** The open sketch with a new outline in place of its own. Nothing is saved until the sketch is finished. */
 export function replaced({ draft }: Beside, input: SketchInput, area: Drawing["area"]): Drawing {
   if (input.shape === draft.input.shape) return { ...draft, input, area, issue: undefined } as Drawing;
-  const { mode } = drawing(draft.open, input, draft.outline, draft.step);
+  const { mode } = drawing(draft.open, input, { outline: draft.outline, step: draft.step, insertion: draft.insertion });
   return { ...mode, area };
 }
 

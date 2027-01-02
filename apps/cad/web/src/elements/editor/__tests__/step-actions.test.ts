@@ -458,3 +458,58 @@ test("a new design state dismisses a history preview and ignores its late drawin
   expect(view.queryByRole("region", { name: "Step history preview" })).toBeNull();
   draw.mockRestore();
 });
+
+async function afterSketch(app: Awaited<ReturnType<typeof mount>>) {
+  fireEvent.click(within(await app.menu(sketch.name)).getByRole("menuitem", { name: "View after this step" }));
+  await app.view.findByRole("heading", { name: "Viewing after step 01" });
+}
+
+async function newHistoryRectangle(app: Awaited<ReturnType<typeof mount>>) {
+  fireEvent.click(app.view.getByRole("button", { name: "Sketch" }));
+  fireEvent.click(await app.view.findByRole("button", { name: "Start sketch" }));
+  const rectangle = within(await app.view.findByRole("form", { name: "Rectangle" }));
+  fireEvent.input(rectangle.getByLabelText("Width"), { target: { value: "12 mm" } });
+  fireEvent.input(rectangle.getByLabelText("Height"), { target: { value: "5 mm" } });
+  return rectangle;
+}
+
+test("a base-plane sketch is inserted before the next saved step and one Undo removes it", async () => {
+  const app = await mount();
+  const { open, view } = app;
+  const before = open.shown.state;
+  await afterSketch(app);
+  fireEvent.click(view.getByRole("button", { name: "Sketch" }));
+  const plane = await view.findByRole("button", { name: "Start sketch" });
+  fireEvent.keyDown(plane, { key: "Escape" });
+  await view.findByRole("heading", { name: "Viewing after step 01" });
+  expect(open.shown.state).toBe(before);
+
+  const rectangle = await newHistoryRectangle(app);
+  await app.editor.updateComplete;
+  for (const option of ["Project edges", "Offset", "Mirror"])
+    expect(view.queryByRole("button", { name: option })).toBeNull();
+  fireEvent.click(rectangle.getByRole("button", { name: "Finish sketch" }));
+  await waitFor(() =>
+    expect(open.shown.state.design.steps.map(({ name }) => name)).toEqual([sketch.name, "Sketch 2", solid.name]),
+  );
+  expect(open.shown.state.number).toBe(before.number + 1);
+  expect(open.shown.state.design.steps[2]).toEqual(solid);
+  await waitFor(() => expect(view.queryByRole("region", { name: "Step history preview" })).toBeNull());
+  await waitFor(() => expect(open.drawing.bodies).toHaveLength(1));
+  fireEvent.click(view.getByRole("button", { name: "Undo" }));
+  await waitFor(() => expect(open.shown.state.design.steps).toEqual(before.design.steps));
+});
+
+test("a sketch draft cannot append after its history anchor was removed", async () => {
+  const app = await mount();
+  const { open } = app;
+  await afterSketch(app);
+  const rectangle = await newHistoryRectangle(app);
+  await open.run({ type: "step.remove", step: solid.id });
+  const run = spyOn(open, "run");
+  fireEvent.click(rectangle.getByRole("button", { name: "Finish sketch" }));
+  expect(await rectangle.findByRole("alert")).toBeTruthy();
+  expect(run).not.toHaveBeenCalled();
+  expect(open.shown.state.design.steps).toEqual([sketch]);
+  run.mockRestore();
+});

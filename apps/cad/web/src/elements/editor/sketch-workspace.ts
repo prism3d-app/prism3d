@@ -15,11 +15,13 @@ import type { FaceOutline } from "./sketch-face";
 import { atPoint, byPoints, type Corner, type Field, type SizedInput, unitInput } from "./sketch-input";
 import { sheetArea, sketchSheet } from "./sketch-sheet";
 import { slotAxis, slotSide } from "./slot-placement";
+import type { SketchInsertion } from "./step-history";
 
 export interface SketchDraft {
   readonly base: DesignState;
   readonly open: OpenDesign;
   readonly step?: Step;
+  readonly insertion?: SketchInsertion | undefined;
   readonly area: ReturnType<typeof sheetArea>;
   readonly outline?: FaceOutline | undefined;
   readonly issue?: string | undefined;

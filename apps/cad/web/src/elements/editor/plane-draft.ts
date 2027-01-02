@@ -4,6 +4,7 @@ import { isPlaced, type Placement, readPlacement } from "../../sketch/placement"
 import type { SketchInput } from "../../sketch/sketch";
 import { emptySketch, withUnit } from "./sketch-input";
 import type { Drawing } from "./sketch-mode";
+import type { SketchInsertion } from "./step-history";
 
 export type PlaneField = "distance" | "angle";
 
@@ -13,6 +14,7 @@ export interface PlaneDraft extends Placement<string> {
   readonly plane: Plane;
   readonly faceUnavailable?: boolean;
   readonly issue?: string | undefined;
+  readonly insertion?: SketchInsertion | undefined;
   /** The open sketch to go back to. Its base plane stays as it is. */
   readonly drawing?: Drawing;
 }
@@ -57,7 +59,7 @@ export const firstSketch = (plane: Plane, placement: Placement<string> | undefin
 
 interface Sketching {
   design(): Design | undefined;
-  begin(input: SketchInput): void;
+  begin(input: SketchInput, insertion?: SketchInsertion): void;
   show(mode: PlaneDraft | Drawing, focus?: string): void;
   cancel(): void;
 }
@@ -88,8 +90,8 @@ export function planeActions(current: () => PlaneDraft | undefined, sketch: Sket
       if (!mode || !design) return;
       const chosen = chosenPlacement(mode, design);
       if ("issue" in chosen) return sketch.show({ ...mode, issue: chosen.issue }, planeFocus);
-      const { drawing, plane } = mode;
-      if (!drawing) return sketch.begin(firstSketch(plane, chosen.placement));
+      const { drawing, plane, insertion } = mode;
+      if (!drawing) return sketch.begin(firstSketch(plane, chosen.placement), insertion);
       sketch.show(placedDrawing(drawing, chosen.placement), planeToolFocus);
     },
   };

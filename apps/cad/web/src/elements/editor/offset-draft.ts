@@ -43,9 +43,9 @@ export function outlineOf(shape: SketchShape): readonly Curve[] | undefined {
 export const finished = ({ phase, input, base }: Drawing): SketchInput =>
   phase === "draw" ? unitInput(input, base.design.units) : input;
 
-/** Any sketch with a usable outline can be offset. */
+/** Offset can add a second step, so it is not available during single-sketch insertion. */
 export function startOffset(draft: Drawing): OffsetDraft | undefined {
-  if (draft.pending) return undefined;
+  if (draft.pending || draft.insertion) return undefined;
   const source = finished(draft);
   const shape = readSketch(source, draft.base.design);
   const curves = shape && outlineOf(shape);
