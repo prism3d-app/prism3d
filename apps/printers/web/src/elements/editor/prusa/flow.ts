@@ -106,7 +106,8 @@ export class PrusaEditor {
       // A tab refresh cancels reads, not a write already sent. Only update its own receipt.
       if (task.action === "enroll") task.submission.status = "added";
     } catch (error) {
-      await this.refused(task, signal, error, previous);
+      if (task.action === "enroll") this.restore(task.submission, previous, signal, error);
+      if (!signal.aborted) await this.refused(task, signal, error);
     } finally {
       if (!signal.aborted) this.busy = undefined;
       this.host.update();
@@ -137,12 +138,13 @@ export class PrusaEditor {
     } else this.panel.review = { kind: "tested", checks: result.checks };
   }
 
-  private async refused(task: Task, signal: AbortSignal, error: unknown, previous: Panel) {
-    if (task.action === "enroll" && this.panel === task.submission) {
-      this.panel = signal.aborted ? { kind: "choose" } : previous;
-      if (signal.aborted) this.error = failure(error, task.action);
-    }
-    if (signal.aborted) return;
+  private restore(submission: Submission, previous: Panel, signal: AbortSignal, error: unknown) {
+    if (this.panel !== submission) return;
+    this.panel = signal.aborted ? { kind: "choose" } : previous;
+    if (signal.aborted) this.error = failure(error, "enroll");
+  }
+
+  private async refused(task: Task, signal: AbortSignal, error: unknown) {
     const enrollment = task.action === "enroll" ? enrollmentFailure(error) : undefined;
     if (status(error, 401)) this.unavailable = "signed-out";
     else if (error instanceof ReadbackError) this.unavailable = "failed";
