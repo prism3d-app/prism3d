@@ -130,6 +130,14 @@ async fn runtime() -> (Database, crate::Runtime) {
     (db, runtime)
 }
 
+async fn part_count(db: &Database) -> i64 {
+    let select = Query::select()
+        .expr(Expr::cust("count(*)"))
+        .from("printer_individual_parts")
+        .take();
+    query_pool!(&db.pool, select, query_scalar_with, fetch_one).unwrap()
+}
+
 #[tokio::test]
 async fn an_authenticated_prusalink_share_returns_the_same_workshop_printer_on_retry() {
     let (db, runtime) = runtime().await;
@@ -161,13 +169,7 @@ async fn an_authenticated_prusalink_share_returns_the_same_workshop_printer_on_r
     assert_eq!(rows[0].name, "Fixture MK4S");
     assert_eq!(rows[0].location.as_deref(), Some("Bay 4"));
     assert_eq!(rows[0].model.as_deref(), Some("prusa-mk4s"));
-    let count = Query::select()
-        .expr(Expr::cust("count(*)"))
-        .from("printer_individual_parts")
-        .and_where(Expr::col("printer_id").eq(id))
-        .take();
-    let count: i64 = query_pool!(&db.pool, count, query_scalar_with, fetch_one).unwrap();
-    assert_eq!(count, 3);
+    assert_eq!(part_count(&db).await, 3);
     let statement = Query::select()
         .columns(["prusa_hardware", "access_user"])
         .from("printers")
@@ -221,9 +223,16 @@ async fn a_refused_camera_rolls_back_prusalink_creation() {
         .await
         .unwrap();
     let tx = db.pool.begin().await.unwrap();
-    let result = connection("http://printer.invalid")
-        .save_prusalink(&runtime.0, tx, None, camera)
-        .await;
+    let printer = NewPrinter::prusalink(
+        "http://printer.invalid",
+        "fixture-key",
+        "prusa-mk4s",
+        "Fixture MK4S",
+        None,
+    )
+    .unwrap();
+    let result = printer.save_prusalink(&runtime.0, tx, None, camera).await;
     assert!(matches!(result, Err(ApiError::Refused("camera"))));
     assert!(store::list(&db.pool).await.unwrap().is_empty());
+    assert_eq!(part_count(&db).await, 0);
 }
