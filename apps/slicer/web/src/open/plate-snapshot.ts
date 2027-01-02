@@ -13,6 +13,7 @@ import { CONTROL_BYTES, type Input, type Issue, type Projection, projection } fr
 import { PlateMeshes } from "./plate-meshes";
 import { hasMaterialHeader } from "./prepare-stl";
 import { plateTransform } from "./preview-occurrences";
+import { applyAssignments } from "./snapshot-materials";
 import { type Occurrence, type PartSource, plateOrigin } from "./source-parts";
 
 export interface SnapshotRequest {
@@ -22,7 +23,7 @@ export interface SnapshotRequest {
   readonly placements?: readonly PartPlacement[];
 }
 
-interface Part {
+export interface Part {
   readonly id: string;
   readonly mesh: string;
   readonly transform: readonly number[];
@@ -184,20 +185,6 @@ async function objectsFor(primary: PartSource, { plate, placements = [] }: Snaps
   return plainObjects(parts, meshes);
 }
 
-const invalidSlot = (slot: number, count: number) => slot < 0 || slot >= count;
-
-function partIssue(
-  { kind, paint, material }: Part,
-  { features }: Projection["limits"],
-  slots: number,
-): Issue | undefined {
-  if (kind !== "solid" && !features.includes(kind)) return kind;
-  if (paint.length && !features.includes("paint")) return "paint";
-  if (material !== null && invalidSlot(material, slots)) return "material";
-  if (paint.some((row) => row.material >= slots)) return "material";
-  return undefined;
-}
-
 function planIssue({ edits, limits, local }: Projection): Issue | undefined {
   const { features, tools } = limits;
   const slots = edits.materials.length;
@@ -208,16 +195,12 @@ function planIssue({ edits, limits, local }: Projection): Issue | undefined {
   return undefined;
 }
 
-function supported(objects: readonly Instance[], { edits, limits, local }: Projection): Issue | undefined {
+function supported(objects: readonly Instance[], { local }: Projection): Issue | undefined {
   if (!objects.length) return "geometry";
   const missing = new Set(local);
   for (const object of objects) {
     missing.delete(object.id);
-    for (const part of object.parts) {
-      missing.delete(part.id);
-      const issue = partIssue(part, limits, edits.materials.length);
-      if (issue) return issue;
-    }
+    for (const part of object.parts) missing.delete(part.id);
   }
   return missing.size ? "localSettings" : undefined;
 }
@@ -228,7 +211,9 @@ export async function snapshot(primary: PartSource, request: SnapshotRequest): P
   const incompatible = planIssue(plan);
   if (incompatible) return incompatible;
   const meshes = new PlateMeshes(plan.limits.maxInputBytes);
-  const objects = await objectsFor(primary, request, meshes);
+  const source = await objectsFor(primary, request, meshes);
+  if (typeof source === "string") return source;
+  const objects = applyAssignments(source, plan);
   if (typeof objects === "string") return objects;
   const issue = supported(objects, plan);
   if (issue) return issue;

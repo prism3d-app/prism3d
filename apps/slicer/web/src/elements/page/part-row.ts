@@ -49,8 +49,15 @@ export function partRows(
   plate: Plate,
   controls: PartControls,
   locks: readonly PartRef[],
-  review?: () => void,
-  outside?: ReadonlySet<string>,
+  {
+    review,
+    outside,
+    materials,
+  }: {
+    readonly review?: (() => void) | undefined;
+    readonly outside?: ReadonlySet<string> | undefined;
+    readonly materials?: ((item: Item) => unknown) | undefined;
+  } = {},
 ) {
   const locked = new Set(locks.map(partKey));
   return repeat(
@@ -58,7 +65,15 @@ export function partRows(
     (row) => (row.ref ? partKey(row.ref) : row.index),
     (row) => {
       const key = row.ref && partKey(row.ref);
-      return partRow(row, plate, controls, review, key ? locked.has(key) : false, key ? outside?.has(key) : false);
+      return partRow(
+        row,
+        plate,
+        controls,
+        review,
+        key ? locked.has(key) : false,
+        key ? outside?.has(key) : false,
+        materials?.(row),
+      );
     },
   );
 }
@@ -86,6 +101,7 @@ export function partRow(
   review?: () => void,
   locked = false,
   outside = false,
+  material?: unknown,
 ) {
   const lock = locked && item.ref ? `slicer-lock-${partKey(item.ref)}` : undefined;
   return html`
@@ -97,6 +113,7 @@ export function partRow(
       ${item.printable ? nothing : html`<span class="slicer-page-caption">Not printable</span>`}
       ${outside ? html`<span class="slicer-page-outside" aria-label="Outside build volume">Outside</span>` : nothing}
       ${item.warning ? warningMark(item, controls, review) : nothing}
+      ${material}
       ${item.ref ? controls.row(plate, item, item.ref) : nothing}
     </li>`;
 }

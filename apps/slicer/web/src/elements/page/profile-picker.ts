@@ -8,6 +8,7 @@ import { canEditLibrary } from "../../open/library-editing";
 import { openedInSession } from "../../open/model-reader";
 import type { OpenModel } from "../../open/open-model";
 import { type Axis, exact, type Option, optionName, optionsFor, type ProfileOffer } from "../../profiles/offers";
+import { FilamentControls } from "./filament-controls";
 import type { ProcessCatalog } from "./process-fields";
 import { ProfileDialog } from "./profile-dialog";
 import { control, reasonText, settingLink } from "./profile-options";
@@ -33,10 +34,6 @@ function suggestedRows(options: readonly Option[], action: "preferred" | "source
   return options.filter((row) => !row.reason && (action === "preferred" ? row.suggested : row.source));
 }
 
-function singleOrList(matches: readonly Option[]) {
-  return matches.length === 1 && matches[0] ? matches[0] : "engine";
-}
-
 function problemFor({ options, problem }: State, suggested?: Option) {
   if (problem) return problem;
   if (suggested) return suggested.reason;
@@ -45,6 +42,7 @@ function problemFor({ options, problem }: State, suggested?: Option) {
 }
 
 export class ProfilePicker {
+  readonly materials: FilamentControls;
   readonly #dialog: ProfileDialog;
   readonly #reopen: ReopenProfile;
   #offers: readonly ProfileOffer[] = [];
@@ -61,6 +59,7 @@ export class ProfilePicker {
     private readonly retry: () => void,
   ) {
     this.#reopen = new ReopenProfile(model);
+    this.materials = new FilamentControls(host, model, () => this.#routing(), update);
     this.#dialog = new ProfileDialog(
       host,
       model,
@@ -80,6 +79,7 @@ export class ProfilePicker {
     const offers = await Promise.all(catalogs.map((catalog) => verified(catalog).catch(() => undefined)));
     if (this.#closed) return;
     this.#offers = offers.filter((entry) => entry !== undefined);
+    this.model.plans.routes.load(this.#offers);
     if (!this.#offers.length) return;
     watch();
     this.update();
@@ -87,10 +87,12 @@ export class ProfilePicker {
 
   close() {
     this.#closed = true;
+    this.materials.close();
     this.#dialog.close();
   }
 
   sync(plate: EditorPlateId | undefined, selected: BrowserSelection | null) {
+    this.materials.close();
     this.#dialog.close();
     this.#saved = "";
     this.#plate = plate;
@@ -99,6 +101,7 @@ export class ProfilePicker {
   }
 
   receive(choices: EngineChoices) {
+    this.materials.close();
     this.#dialog.close();
     this.#reopen.reset();
     this.#choices = choices;
@@ -143,10 +146,16 @@ export class ProfilePicker {
     return !!current && !problem;
   }
 
+  #routing() {
+    const visit = this.#selected && this.#visit();
+    if (!visit || visit.problem || !visit.current?.offer.routing) return;
+    return { plate: visit.plate, offer: visit.current.offer, choices: visit.choices };
+  }
+
   #visit() {
     const choices = this.#choices;
     const plate = this.#plate;
-    if (!plate || choices?.status !== "ready" || !canEditLibrary(this.model)) return;
+    if (this.#closed || !plate || choices?.status !== "ready" || !canEditLibrary(this.model)) return;
     return { choices, plate, ...this.#state(), pinned: !!this.#selected };
   }
 
@@ -164,8 +173,10 @@ export class ProfilePicker {
       if (!visit || (axis !== "engine" && visit.problem)) return;
       if (axis !== "preferred" && axis !== "source") return this.#dialog.open(event, visit, axis);
       const matches = suggestedRows(visit.options, axis);
-      if (!matches.length) return this.update();
-      this.#dialog.open(event, { ...visit, options: matches }, singleOrList(matches));
+      const [first, second] = matches;
+      if (!first) return this.update();
+      const destination = second ? "engine" : first;
+      this.#dialog.open(event, { ...visit, options: matches }, destination);
     };
   }
 
@@ -186,6 +197,7 @@ export class ProfilePicker {
       ${control("Engine", active ?? "Choose browser engine", this.#open("engine"), disabled)}
       <span class="slicer-page-caption">Run on · This device</span>
       ${current ? this.#profiles(current, disabled || !!problem) : nothing}
+      ${this.materials.setup()}
       ${problem ? nothing : this.#reopen.render(this.#open("recheck"))}
       ${this.#suggestions(options, suggested, reason, disabled)}
     </div>`;

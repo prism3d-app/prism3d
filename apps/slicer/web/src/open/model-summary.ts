@@ -3,12 +3,29 @@ import { retainedMetadata } from "./editable-audit";
 import { isNote } from "./notice-kind";
 import type { Model } from "./read-model";
 import { restoredDocument } from "./restore-editable";
-import type { Notice, Opened } from "./worker-side";
+import { paintedFilaments, sourceFilament } from "./source-filaments";
+import type { Occurrence, PartSource } from "./source-parts";
+import type { Item, Notice, Opened } from "./worker-side";
 
 // One screenful plus room to scroll. Never clone thousands of names just to show a count.
 export const PAGE = 100;
 const LABEL_LENGTH = 256;
 export const label = (text: string | null) => text?.slice(0, LABEL_LENGTH) ?? null;
+
+export function itemSummary(part: Occurrence, source: PartSource | undefined): Item {
+  const { ref, origin, name, printable } = part;
+  const filament = source && sourceFilament(source.model, part);
+  const paint = source && paintedFilaments(source.model, part);
+  return {
+    index: ref.index,
+    name: label(name),
+    printable,
+    ...(origin && { ref }),
+    ...(source?.marked.has(ref.index) && { warning: true }),
+    ...(filament !== undefined && { filament }),
+    ...(paint && { paintedFilaments: paint }),
+  };
+}
 
 export function notice(row: Notice): Notice {
   if ((row.kind === "step" || row.kind === "step-shape" || row.kind === "step-gaps") && row.name !== null) {

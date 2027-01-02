@@ -146,6 +146,64 @@ test("a disabled pin stays selected and editable without loading; only an explic
   expect(new Set(host.reads)).toEqual(new Set(["two"]));
 });
 
+test("routing saves tool and support choices together, and both assignment entry points follow the occurrence", async () => {
+  const host = await setup({ pair: true });
+  await choose(host);
+  const { model, page } = host;
+  click("Material routing");
+  const route = within(await screen.findByRole("dialog", { name: "Material routing · Plate 1" }));
+  fireEvent.change(route.getByRole("combobox", { name: /Tool for filament 2/ }), { target: { value: "0" } });
+  fireEvent.change(route.getByRole("combobox", { name: "Support interface" }), { target: { value: "1" } });
+  click("Done");
+  await page.updateComplete;
+  expect(model.plans.read("plate1")?.edits).toEqual({
+    materials: [0, 0],
+    layerHeights: [],
+    supports: { body: null, contact: 1 },
+  });
+  click("Plates & parts");
+  fireEvent.click(await screen.findByRole("button", { name: "Assign filament to Collar 2" }));
+  fireEvent.click(await screen.findByRole("button", { name: /^Filament 2 · PETG/ }));
+  await page.updateComplete;
+  expect(button("Assign filament to Collar 2").textContent).toBe("2 · PETG");
+  expect(button("Assign filament to Collar 1").textContent).toBe("1 · PLA");
+  click("Select Collar 2");
+  await page.updateComplete;
+  click("Paint · Color");
+  const selected = await screen.findByRole("button", { name: /^Filament 2 · PETG/ });
+  expect(selected.getAttribute("aria-current")).toBe("true");
+  click("Cancel");
+  click("Undo");
+  await page.updateComplete;
+  expect(button("Assign filament to Collar 2").textContent).toBe("1 · PLA");
+  click("Undo");
+  await page.updateComplete;
+  expect(model.plans.read("plate1")?.edits).toEqual({ materials: [0, 1], layerHeights: [] });
+});
+
+test("routing waits for qualified metadata and retry never installs a changed build", async () => {
+  const host = await setup({ pair: true });
+  await choose(host);
+  const { model, page, stock } = host;
+  const stamp = model.editStamp;
+  const original = stock.engine;
+  stock.engine = { ...original, selection: { ...original.selection, format: "other" } };
+  click("Material routing");
+  await screen.findByRole("alert");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(model.editStamp).toBe(stamp);
+  stock.engine = original;
+  click("Material routing");
+  await screen.findByRole("dialog", { name: /Material routing/ });
+  click("Back");
+  stock.engine = { ...original, features: [] };
+  page.requestUpdate();
+  await page.updateComplete;
+  expect(screen.queryByRole("button", { name: "Material routing" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Paint · Color" })).toBeNull();
+  expect(model.editStamp).toBe(stamp);
+});
+
 test("a preferred build is offered on a new plate, never substituted for a missing pin", async () => {
   const host = await setup();
   await mount(host);

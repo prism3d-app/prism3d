@@ -3,6 +3,7 @@ import type { EditorPlateId } from "./editor-document";
 import type { PlateChange } from "./editor-history";
 import { editPartPlans, type PlanCopy } from "./editor-part-plans";
 import { changePlan, emptyPlan, type Plan, type PlanChange } from "./editor-plan";
+import { type PartFilament, withFilament } from "./part-filaments";
 import { changePartLocks } from "./part-locks";
 import { emptyMembership, type PartMembership, type PartRef } from "./part-membership";
 import type { Overrides } from "./plate-input";
@@ -13,6 +14,7 @@ export interface Plate {
   readonly name: string | null;
   readonly locked: boolean;
   readonly lockedParts: readonly PartRef[];
+  readonly filaments?: readonly PartFilament[];
   readonly draftProcess?: Overrides["process"];
   readonly draftParts?: readonly DraftPart[];
   readonly plan: Plan | null;
@@ -20,6 +22,7 @@ export interface Plate {
 }
 
 export type PlateCommand =
+  | { readonly type: "assign-filament"; readonly plate: EditorPlateId; readonly ref: PartRef; readonly slot: number }
   | { readonly type: "insert-plate"; readonly index: number }
   | { readonly type: "remove-plate"; readonly plate: EditorPlateId }
   | { readonly type: "reorder-plate"; readonly plate: EditorPlateId; readonly index: number }
@@ -49,7 +52,7 @@ function remove(before: readonly Plate[], plate: Plate, index: number): PlateCha
 }
 
 function updatePlate(
-  command: Exclude<PlateCommand, { type: "insert-plate" | "remove-plate" | "reorder-plate" }>,
+  command: Exclude<PlateCommand, { type: "insert-plate" | "remove-plate" | "reorder-plate" | "assign-filament" }>,
   plate: Plate,
   plainBodies?: number,
 ): Plate | undefined {
@@ -76,9 +79,22 @@ export function stagePlateCommand(
   if (!plate) return;
   if (command.type === "reorder-plate") return reorder(before, plate, index, command.index);
   if (command.type === "remove-plate") return remove(before, plate, index);
+  if (command.type === "assign-filament") return assign(before, plate, index, command);
   const updated = updatePlate(command, plate, plainBodies);
   if (!updated) return;
   return { after: before.with(index, updated), affected: plate.plan === updated.plan ? [] : [plate.id] };
+}
+
+function assign(
+  before: readonly Plate[],
+  plate: Plate,
+  index: number,
+  { ref, slot }: Extract<PlateCommand, { type: "assign-filament" }>,
+) {
+  const plan = plate.plan;
+  if (!plan?.selection || slot >= plan.selection.slots || plan.edits.unassigned?.includes(slot)) return;
+  const updated = withFilament(plate, ref, slot);
+  return updated && { after: before.with(index, updated), affected: [plate.id] };
 }
 
 export function newPlate(id: EditorPlateId, name: string | null = null): Plate {

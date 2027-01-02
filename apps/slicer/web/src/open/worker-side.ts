@@ -3,7 +3,7 @@ import type { ForeignSettings } from "../import/foreign";
 import type { PrintVolume } from "../physical-target/catalog";
 import { type ArrangeProposal, type FillProposal, projectArrangement, projectFill } from "./arrange-projection";
 import type { DocumentSnapshot } from "./editor-document";
-import { label, notice, PAGE, summary } from "./model-summary";
+import { itemSummary, notice, PAGE, summary } from "./model-summary";
 import type { PartMembership, PartRef } from "./part-membership";
 import { projectParts } from "./part-projection";
 import type { Input, Issue } from "./plate-input";
@@ -61,6 +61,8 @@ export interface Item {
   readonly printable: boolean;
   readonly warning?: true;
   readonly ref?: PartRef;
+  readonly filament?: number;
+  readonly paintedFilaments?: readonly number[];
 }
 
 export type Notice = Model["warnings"][number];
@@ -198,17 +200,7 @@ export class WorkerSide {
       membership === undefined
         ? pageParts(primary.on(plate, offset), 0)
         : pageParts(this.#projection(primary, plate, membership) ?? [], offset);
-    return Array.from(page, (part) => this.#item(part));
-  }
-
-  #item({ ref, origin, name, printable }: Occurrence): Item {
-    return {
-      index: ref.index,
-      name: label(name),
-      printable,
-      ...(origin && { ref }),
-      ...(this.#source(ref.source)?.marked.has(ref.index) && { warning: true }),
-    };
+    return Array.from(page, (part) => itemSummary(part, this.#source(part.ref.source)));
   }
 
   async #prepare(primary: PartSource, message: Extract<ToWorker, { type: "prepare-plate" | "snapshot" }>) {

@@ -44,11 +44,21 @@ function editProfiles(plan: Plan, edit: ReturnType<typeof membershipEdit>) {
   return changed ? { ...plan, settings } : plan;
 }
 
-export function editPartPlans(plate: Plate, removed: readonly PartRef[], copies: readonly PlanCopy[]) {
-  const { plan, draftParts } = plate;
-  if ((!plan?.settings.size && !draftParts) || (!removed.length && !copies.length)) return plate;
-  const edit = membershipEdit(removed, copies);
+function editDefaults(plate: Plate, edit: ReturnType<typeof membershipEdit>) {
+  const { draftParts, filaments } = plate;
   const updated = draftParts ? withDraftParts(plate, edit(draftParts)) : plate;
+  if (!filaments) return updated;
+  const remaining = edit(filaments);
+  const { filaments: previous, ...base } = updated;
+  return remaining.length ? { ...base, filaments: remaining } : base;
+}
+
+export function editPartPlans(plate: Plate, removed: readonly PartRef[], copies: readonly PlanCopy[]) {
+  const { plan, draftParts, filaments } = plate;
+  if (!removed.length && !copies.length) return plate;
+  if (!plan?.settings.size && !draftParts && !filaments) return plate;
+  const edit = membershipEdit(removed, copies);
+  const updated = editDefaults(plate, edit);
   const next = plan?.settings.size ? editProfiles(plan, edit) : plan;
   return next === plan ? updated : { ...updated, plan: next };
 }
@@ -57,8 +67,14 @@ function emptyProfile({ distributionId, filaments }: BoundOverrides): BoundOverr
   return { distributionId, filaments: filaments.map(() => ({})), local: [], machine: {}, process: {} };
 }
 
-export function movePartPlans(source: Plate, destination: Plate, part: PartRef) {
+function moveDefaults(source: Plate, destination: Plate, part: PartRef) {
   const draft = source.draftParts?.find(({ ref }) => samePart(ref, part));
+  const filament = source.filaments?.find(({ ref }) => samePart(ref, part));
+  const moved = filament ? { ...destination, filaments: [...(destination.filaments ?? []), filament] } : destination;
+  return draft ? withDraftParts(moved, [...(moved.draftParts ?? []), draft]) : moved;
+}
+
+export function movePartPlans(source: Plate, destination: Plate, part: PartRef) {
   const target = new Map(destination.plan?.settings);
   let changed = false;
   for (const [key, profile] of source.plan?.settings ?? []) {
@@ -69,8 +85,8 @@ export function movePartPlans(source: Plate, destination: Plate, part: PartRef) 
     target.set(key, { ...existing, local: [...existing.local, ...moving] });
     changed = true;
   }
-  if (!changed && !draft) return { source, destination };
-  const updated = draft ? withDraftParts(destination, [...(destination.draftParts ?? []), draft]) : destination;
+  const updated = moveDefaults(source, destination, part);
+  if (!changed && updated === destination) return { source, destination };
   return {
     source: editPartPlans(source, [part], []),
     destination: changed ? { ...updated, plan: { ...(destination.plan ?? emptyPlan), settings: target } } : updated,

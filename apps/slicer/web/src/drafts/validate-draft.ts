@@ -1,10 +1,12 @@
 import { type Check, isFlag, isGiven, isList, isRecord, optional, readShape } from "@prism3d/shared/cad/shape";
 import { type SavedRevision, sameRevision } from "@prism3d/shared/library";
 import { isGlobalProcess } from "../import/saved-plan";
-import { isDraftPart, validDraftMembers } from "../open/draft-parts";
+import { isDraftPart } from "../open/draft-parts";
 import type { DocumentSnapshot } from "../open/editor-document";
 import { selectionKey } from "../open/editor-plan";
 import { fileExtension, MODEL_EXTENSIONS } from "../open/kinds";
+import { validDraftMembers } from "../open/occurrence-records";
+import { isPartFilament } from "../open/part-filaments";
 import { isPartRef, isPlacement, partIndex } from "../open/part-placements";
 import { isPhysicalTargetSelection } from "../open/physical-target";
 import { CONTROL_BYTES, validEdits } from "../open/plate-input";
@@ -166,6 +168,7 @@ function plate(value: unknown, ref: (value: unknown) => boolean, budget: Budget)
     name: nullable(plateName),
     locked: isFlag,
     lockedParts: limited(budget, ref),
+    filaments: optional(limited(budget, (entry) => isPartFilament(entry) && ref(entry.ref))),
     membership: isRecord,
     plan: isGiven,
     draftProcess: validDraftProcess,
@@ -209,14 +212,12 @@ function validPlates(plates: readonly unknown[], nextPlate: number, compatible: 
 }
 
 function boundedDocument(value: unknown, sources: DraftPayload["sources"]): value is DocumentSnapshot {
-  if (!document(value, sources) || !validDraftScopes(value.draftProcess, value.plates)) return false;
-  if (!validDraftMembers(value.plates)) return false;
+  if (!document(value, sources) || !validDraftMembers(value.plates)) return false;
+  if (!validDraftScopes(value.draftProcess, value.plates)) return false;
   // IndexedDB keeps Map entries. Count them too, without converting the stored overlay to JSON.
   try {
-    return (
-      JSON.stringify(value, (_, entry: unknown) => (entry instanceof Map ? Array.from(entry) : entry)).length <=
-      MAX_DOCUMENT_UNITS
-    );
+    const data = JSON.stringify(value, (_, entry: unknown) => (entry instanceof Map ? Array.from(entry) : entry));
+    return data.length <= MAX_DOCUMENT_UNITS;
   } catch {
     return false;
   }

@@ -213,6 +213,35 @@ programs interchangeable.
 
 ## Filament, tools and color changes
 
+### Assign a filament
+
+With a browser engine and printer profile that support material routing,
+open **Setup → Material routing**. The numbers are the plate’s filament
+identities, not colors or positions in a feeder. Two filaments can have the
+same name or swatch. Choose a compatible **Tool** for each filament you
+use. Filaments on the same tool share a nozzle. You don’t need a connected
+printer or loaded spool.
+
+1. Choose **Support body** and **Support interface** separately when
+   offered. The interface touches the model. **Automatic** leaves the
+   choice to the profile. These choices are kept when supports are off.
+2. Choose **Done** to apply all routing changes together, or **Back** to
+   cancel. To clear a route, choose **Unassigned** and review its uses.
+   **Keep filament** leaves the route alone. **Unassign tool** does not
+   delete or renumber the filament.
+3. Open **Plates & parts** and choose the numbered filament beside one
+   part. Or select one part and choose **Paint · Color**. Choose a filament
+   to change that copy’s default. Painted faces keep their own assignments.
+   **Cancel** leaves the part alone.
+
+Use **Undo** or **Redo** to reverse or restore a change. Save an editable
+3MF to keep these choices. If a required route is missing, choose a
+compatible tool or reassign its uses before slicing. Switching to an
+unavailable build won’t convert those assignments to a different material.
+The stock installation doesn’t include a qualified multicolor engine.
+
+### Compare material settings
+
 | Group | What to compare |
 | --- | --- |
 | Filament identity | Material type, filament diameter and color. A color swatch doesn’t identify a loaded spool or a nozzle. |

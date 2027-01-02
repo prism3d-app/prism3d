@@ -4,6 +4,7 @@ import { sameDraftParts } from "./draft-parts";
 import type { EditorPlateId, Plate } from "./editor-document";
 import { type GlobalProcess, sameValues } from "./editor-plan";
 import { newPlate } from "./editor-plates";
+import { sameFilaments } from "./part-filaments";
 import { samePart } from "./part-placements";
 import { readPhysicalTarget, samePhysicalTarget } from "./physical-target";
 import type { Overrides } from "./plate-input";
@@ -166,6 +167,7 @@ function matchesOriginal(plate: Plate, original: Plate | undefined) {
     original.name === plate.name &&
     original.locked === plate.locked &&
     sameLocks(original.lockedParts, plate.lockedParts) &&
+    sameFilaments(original.filaments, plate.filaments) &&
     sameSettings(original, plate) &&
     sameMembership(plate.membership, original.membership)
   );

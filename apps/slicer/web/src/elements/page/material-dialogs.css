@@ -1,0 +1,111 @@
+slicer-page .slicer-page-plate-dialog[data-material] {
+  width: min(30rem, calc(100% - var(--space-32)));
+  max-height: 85dvh;
+  overflow: auto;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-16);
+  padding: var(--space-20);
+  font: var(--type-body);
+}
+
+slicer-page .slicer-page-material-actions {
+  justify-content: flex-end;
+  gap: var(--space-8);
+}
+
+slicer-page .slicer-page-material-row,
+slicer-page label.slicer-page-material-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-12);
+  font: var(--type-body);
+}
+
+slicer-page select.slicer-page-material-select {
+  width: auto;
+  max-width: 55%;
+  padding: var(--space-6) var(--space-10);
+  background: var(--surface);
+  border-radius: var(--radius-md);
+  color: var(--ink);
+}
+
+slicer-page .slicer-page-material-note,
+slicer-page .slicer-page-material-alert {
+  color: var(--danger);
+}
+
+slicer-page .slicer-page-material-note {
+  grid-column: 1 / -1;
+  font: var(--type-secondary);
+}
+
+slicer-page .slicer-page-material-swatch {
+  display: inline-block;
+  flex: none;
+  width: var(--space-12);
+  height: var(--space-12);
+  margin-inline-end: var(--space-6);
+  border-radius: var(--radius-pill);
+  box-shadow: inset 0 0 0 1px var(--line);
+  vertical-align: middle;
+}
+
+slicer-page .slicer-page-material-choice {
+  display: grid;
+  grid-template-columns: 4rem minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-8);
+}
+
+slicer-page button.slicer-page-material-option,
+slicer-page button.slicer-page-material-review {
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--field);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  padding: var(--space-6) var(--space-8);
+  color: var(--ink);
+  text-align: start;
+  overflow-wrap: anywhere;
+  font: var(--type-secondary-bold);
+}
+
+slicer-page button.slicer-page-material-review {
+  display: grid;
+  gap: var(--space-2);
+  border-color: transparent;
+  padding: var(--space-8) var(--space-10);
+  background: var(--sunken);
+  font: var(--type-body-strong);
+}
+
+slicer-page button.slicer-page-material-option[aria-current="true"] {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+slicer-page button.slicer-page-material-option:disabled {
+  background: var(--sunken);
+  color: var(--muted);
+}
+
+slicer-page button.slicer-page-material-review:enabled:hover,
+slicer-page button.slicer-page-material-option:enabled:hover {
+  border-color: var(--ink);
+  background: var(--bg);
+}
+
+slicer-page button.slicer-page-material-review:focus-visible,
+slicer-page button.slicer-page-material-option:focus-visible {
+  outline: var(--space-2) solid var(--accent);
+  outline-offset: var(--space-2);
+}
+
+slicer-page .slicer-page-material-uses {
+  display: grid;
+  gap: var(--space-16);
+  margin: 0;
+  padding-inline-start: var(--space-20);
+}

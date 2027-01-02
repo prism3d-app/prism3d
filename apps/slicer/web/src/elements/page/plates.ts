@@ -181,7 +181,8 @@ export class Plates {
   list(plate: Plate, parts: PartControls, matches?: readonly Item[]) {
     const locks = this.model.parts.lockedParts(plate.id);
     const review = warningsFor(this.model, this.ready)?.open;
-    const rows = partRows(matches ?? this.#parts, plate, parts, locks, review, this.volume.outside);
+    const markers = { review, outside: this.volume.outside, materials: this.#process?.profiles.materials.rows() };
+    const rows = partRows(matches ?? this.#parts, plate, parts, locks, markers);
     const more = !matches && this.#parts.length < plate.items && !this.#readingParts ? this.#moreParts : undefined;
     return platePartList({ plate, rows, reading: this.#readingParts, more });
   }
@@ -226,21 +227,20 @@ export class Plates {
   ) {
     const { selected: plate, model, panels } = this;
     const full = panels.height === "full";
-    const showSetup = panels.left === "setup";
     if (panels.left !== "plates") this.navigator.clear();
     const status = html`${warningsFor(model, this.ready)?.shortcut()}${plate ? this.volume.status() : nothing}`;
     return html`
       <div class="slicer-page-editor">
       <div class="slicer-page-tools slicer-page-model-tools" role="group" aria-label="Plate tools" .inert=${full}>
-        <button type="button" class="chip slicer-page-panel-toggle" data-panel="setup" aria-expanded=${showSetup} aria-keyshortcuts="]"
-          @click=${() => panels.toggle("setup")}>${showSetup ? "Hide setup" : "Setup"}</button>
-        ${parts.tools(plate, controls.readOnly)}
+        <button type="button" class="chip slicer-page-panel-toggle" data-panel="setup" aria-expanded=${panels.left === "setup"} aria-keyshortcuts="]"
+          @click=${() => panels.toggle("setup")}>${panels.left === "setup" ? "Hide setup" : "Setup"}</button>
+        ${parts.tools(plate, controls.readOnly)}${this.#process?.profiles.materials.paint(parts.placement?.summary)}
       </div>
       <div class="slicer-page-workspace" ?data-left=${!!panels.left} .inert=${full}>
         ${viewport}${this.navigator.switcher()}${this.#lockBadge(plate)}
         ${plate?.items === 0 ? html`<p class="slicer-page-empty-plate">Empty plate</p>` : nothing}
         ${panels.left === "plates" ? this.navigator.render(controls, parts, totals) : nothing}
-        ${showSetup ? setup(this.#settings, this.server, hardware.render(model, controls.readOnly, this.#settings?.bed), !!this.#process?.pinned, this.#process?.profiles, { model, readOnly: controls.readOnly }) : nothing}
+        ${panels.left === "setup" ? setup(this.#settings, this.server, hardware.render(model, controls.readOnly, this.#settings?.bed), !!this.#process?.pinned, this.#process?.profiles, { model, readOnly: controls.readOnly }) : nothing}
         ${this.#noticePanel(parts.fill.notice(plate) ?? parts.arrange.notice(plate, controls.readOnly))}
       </div>
       ${this.#printBar(plate, controls.readOnly, parts, download)}

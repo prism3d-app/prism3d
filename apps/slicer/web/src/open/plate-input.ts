@@ -1,11 +1,22 @@
-import { isRecord, isText, oneOf, readShape } from "@prism3d/shared/cad/shape";
+import { isList, isRecord, isText, oneOf, optional, readShape } from "@prism3d/shared/cad/shape";
 import type { Setting } from "../import/settings";
+import { partIndex } from "./part-placements";
 
 /** App-side editing data. Only the public SDK can validate native settings against pinned profiles. */
 export interface PlateEdits {
   readonly materials: readonly number[];
+  /** Keep the last physical tool for the SDK's fixed-size array, but never use a disconnected slot. */
+  readonly unassigned?: readonly number[];
+  readonly supports?: SupportSlots;
   readonly layerHeights: readonly { readonly z: number; readonly height: number }[];
 }
+
+export interface SupportSlots {
+  readonly body: number | null;
+  readonly contact: number | null;
+}
+
+export type PartSlots = Readonly<Record<string, number>>;
 
 type Values = Readonly<Record<string, Setting>>;
 export interface Overrides {
@@ -80,11 +91,12 @@ export interface Projection {
   readonly limits: Limits;
   readonly edits: PlateEdits;
   readonly local: readonly string[];
+  readonly assignments?: PartSlots;
 }
 
 const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 
-function layers(rows: unknown) {
+function layers(rows: unknown): rows is PlateEdits["layerHeights"] {
   if (!Array.isArray(rows)) return false;
   let previous = -1;
   for (const row of rows) {
@@ -97,24 +109,36 @@ function layers(rows: unknown) {
   return true;
 }
 
+const tools = (list: unknown): list is readonly number[] =>
+  isList(list) && list.length > 0 && list.length <= 256 && Array.from(list).every(partIndex);
+
 export function validEdits(value: unknown): value is PlateEdits {
-  if (!isRecord(value) || Object.keys(value).length !== 2) return false;
-  const { materials, layerHeights } = value;
+  if (!isRecord(value) || !tools(value["materials"])) return false;
+  const count = value["materials"].length;
+  const slot = (v: unknown): v is number | null => v === null || (partIndex(v) && v < count);
+  const missing = (v: unknown): v is readonly number[] => tools(v) && new Set(v).size === v.length && v.every(slot);
+  const supports = (v: unknown): v is SupportSlots => readShape(v, { body: slot, contact: slot }).ok;
+  return readShape(value, {
+    materials: tools,
+    layerHeights: layers,
+    unassigned: optional(missing),
+    supports: optional(supports),
+  }).ok;
+}
+
+function validAssignments(value: unknown): value is PartSlots {
   return (
-    Array.isArray(materials) &&
-    materials.length > 0 &&
-    materials.length <= 256 &&
-    Array.from(materials).every((tool: unknown) => Number.isSafeInteger(tool) && Number(tool) >= 0) &&
-    layers(layerHeights)
+    isRecord(value) && Object.entries(value).every(([id, slot]) => /^i\d+(?:\.p\d+\.f0)?$/.test(id) && partIndex(slot))
   );
 }
 
 export function projection(value: unknown): Projection | undefined {
   if (!isRecord(value)) return;
-  const { edits, local } = value;
+  const { edits, local, assignments } = value;
   const caps = readShape(value["limits"], limits);
+  if (!optional(validAssignments)(assignments)) return;
   if (!caps.ok || !validEdits(edits) || !Array.isArray(local) || !local.every(isText)) return;
-  return { limits: caps.value, edits, local };
+  return { limits: caps.value, edits, local, ...(assignments && { assignments }) };
 }
 
 export interface Input {

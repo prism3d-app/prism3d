@@ -431,8 +431,9 @@ bindings refuse the open. The saved document opens as the clean
 baseline without undo, redo, or slice results.
 
 The writer supports plain STL meshes and compatible, single-model Core
-3MF, including a layout-only Bambu/Orca plate table when the original plate
-origins can be resolved. It preserves supported face paint, a primary inert
+3MF, including a Bambu/Orca plate table with resolved origins and simple
+object `extruder` metadata. Other object and volume settings still require
+loss review. It preserves supported face paint, a primary inert
 project profile and app plan choices, material/layer edits and
 machine/process/filament overrides. It does not treat those profiles as
 validated slice inputs. Per-part overrides are attached to the editor's part
@@ -548,6 +549,32 @@ removals and moves between plates still require new occurrence bindings:
 local preparation refuses these changes until a supported editable file is
 written and reopened. Native preparation cannot apply even a placement
 edit and must never upload the old geometry in its place.
+
+### Filament identity and routing
+
+The plate's ordered filament profile pins define stable, zero-based slots.
+Changing a swatch, physical tool or preset never renumbers them. Neither
+profile names nor colors identify a slot. The editor displays one-based
+numbers. Store sparse `filaments` by occurrence and write `filament` on the
+corresponding Core build item, including an imported object default when
+there is no override. At SDK capture, change only the solid default; the
+whole-face paint list keeps precedence. A shared mesh is not an occurrence.
+
+`PlateEdits.materials` maps these slots to zero-based physical tools.
+`unassigned` disconnects a slot without shifting other slots or deleting
+its last tool from the fixed-length SDK array. Refuse a disconnected slot
+used by a part, face or active support role. No live feeder is required.
+`supports` keeps the body and contact slot choices separate from process
+presets, even when support is off. Only the trusted, exact profile offer
+supplies the tool allowlists and reviewed native support keys. The SDK
+resolves whether supports are enabled before a second validation applies
+the one-based choices. Do not send a dormant override or promote these
+choices to Global or a personal profile.
+
+The [one-plate boundary](https://github.com/prism3d-app/prism3d-architecture/blob/main/docs/adr/0005-canonical-plate-contract.md)
+is unchanged. The multicolor fixture tests the existing protocol, not
+production engine availability. Neither an imported file nor `multiMaterial`
+alone enables the editor. The fixed server path cannot consume these edits.
 
 ### Switching engines without rewriting the model
 
