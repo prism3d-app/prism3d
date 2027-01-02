@@ -221,11 +221,13 @@ prefixes until the next successful publication so a failed rebuild cannot replac
 used by an Undo that restores the last good build. The editor shows the earlier drawing
 separately, without writing history or changing what would be packed.
 
-When a base-plane sketch is started from a history view, its draft keeps the next step's
+When a sketch is started from a history view, its draft keeps the next step's
 ID and the reviewed design number. The existing `step.add` command takes that ID as
 `before`, making insertion one history change. A stale draft can neither insert at a
 different position nor append at the end. History sketches do not project edges from the
-current model or add another sketch through Offset or Mirror.
+current model or add another sketch through Offset or Mirror. Face-backed insertion
+uses the prefix drawing's named topology and face frame. It does not read the published
+selection or a later instance of the same body.
 
 `type` and `version` say how to read `input`. A built-in type is one word. A plugin's type is `<plugin>/<type>`. The feature that adds a type writes down its inputs here before building it, and gives it a new `version` when their meaning changes. In code, a type is its fields and a `run` function, made with `buildStep`. `run` gets the input with its formulas worked out.
 

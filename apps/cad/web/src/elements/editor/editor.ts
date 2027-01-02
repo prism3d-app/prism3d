@@ -116,7 +116,7 @@ export class CadEditor extends LitElement {
   }
 
   #allowsPart(part: Picked, selection: Selection) {
-    if (this.historyPreview.active) return false;
+    if (this.historyPreview.active) return this.historyPreview.allowsFace(part);
     if (this.#model.extrude.faces.active) return !!this.#model.extrude.faces.drawing && part.kind === "face";
     if (this.#model.revolve.choosingEdge) return part.kind === "edge";
     return !this.#model.active && selection.allows(part.kind) && (!this.#repair.phase || this.#repair.allows(part));
@@ -239,7 +239,7 @@ export class CadEditor extends LitElement {
         </div>
         ${this.#model.sketch.render()}
       </section>
-      ${editorStatus(hasPanel, shown.state.design.units, this.#model.status() ?? selectionStatus(design, isSlow, this.#picking, this.#inspection, this.#repair))}`;
+      ${editorStatus(hasPanel, shown.state.design.units, this.#model.status() ?? this.historyPreview.status() ?? selectionStatus(design, isSlow, this.#picking, this.#inspection, this.#repair))}`;
   }
 
   #tools() {
