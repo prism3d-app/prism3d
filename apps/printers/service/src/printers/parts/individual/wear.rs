@@ -1,12 +1,18 @@
 //! One contribution per job and physical part, not per position or current occupant.
 //! Jobs and their fitting snapshots commit together in the Machines store.
 
+mod abrasive;
+pub(crate) use abrasive::run as reconcile_abrasive_wear;
+#[cfg(test)]
+pub(in crate::printers::parts) use abrasive::{Reconciled, reconcile_one};
+
 use sea_query::{Expr, ExprTrait, Func, Query};
 use serde::Serialize;
 use uuid::Uuid;
 
 use crate::database::{Transaction, query_tx};
 use crate::printers::status::{NozzlePath, NozzlePlan, PrinterStatus};
+use crate::printers::usage::ClosedUsage;
 
 const WEAR: &str = "printer_part_print_wear";
 
@@ -61,7 +67,7 @@ pub(in crate::printers) async fn close(
     job: Uuid,
     finished: bool,
     terminal_id: Option<&str>,
-    nozzle_plan: Option<&NozzlePlan>,
+    usage: ClosedUsage<'_>,
 ) -> sqlx::Result<()> {
     let duration = Query::select()
         .columns([
@@ -80,6 +86,7 @@ pub(in crate::printers) async fn close(
     if print_ms.is_none() && !finished {
         return Ok(());
     }
+    let matching_finish = finished && terminal_id.is_some() && terminal_id == native.as_deref();
     let count = Query::select()
         .expr(Func::count(Expr::col("part_id")))
         .from(WEAR)
@@ -106,17 +113,18 @@ pub(in crate::printers) async fn close(
         .value("prints", prints)
         .value(
             "planned_filament_mg",
-            planned_mass(
-                job,
-                nozzle_plan.filter(|_| {
-                    finished && terminal_id.is_some() && terminal_id == native.as_deref()
-                }),
-            ),
+            planned_mass(job, usage.plan.filter(|_| matching_finish)),
         )
         .and_where(Expr::col("job_id").eq(job))
         .and_where(Expr::exists(moved).not())
         .take();
     query_tx!(tx, statement, query_with, execute)?;
+    if matching_finish
+        && print_ms.is_some()
+        && let Some(facts) = usage.abrasive_facts
+    {
+        abrasive::enqueue(tx, job, facts).await?;
+    }
     Ok(())
 }
 
@@ -155,6 +163,7 @@ pub(super) struct Totals {
     pub print_ms: Option<i64>,
     pub prints: Option<i64>,
     pub planned_filament_mg: Option<i64>,
+    pub abrasive_ms: Option<i64>,
 }
 
 pub(super) async fn totals(tx: &mut Transaction<'_>, part: Uuid) -> sqlx::Result<Totals> {
@@ -170,6 +179,10 @@ pub(super) async fn totals(tx: &mut Transaction<'_>, part: Uuid) -> sqlx::Result
         .expr_as(
             Expr::from(Func::sum(Expr::col("planned_filament_mg"))).cast_as("bigint"),
             "planned_filament_mg",
+        )
+        .expr_as(
+            Expr::from(Func::sum(Expr::col("abrasive_ms"))).cast_as("bigint"),
+            "abrasive_ms",
         )
         .from(WEAR)
         .and_where(Expr::col("part_id").eq(part))

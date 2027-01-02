@@ -241,7 +241,7 @@ async fn finish(
         }
     }
     let finished = end == Some("finished");
-    let nozzle_plan = usage.finish(tx, subject, update, finished).await?;
+    let closed_usage = usage.finish(tx, subject, update, finished).await?;
     let recorded_at = CaseStatement::new()
         .case(
             Expr::col("recording_threshold")
@@ -259,7 +259,7 @@ async fn finish(
         .take();
     query_tx!(tx, statement, query_with, execute)?;
     let terminal_id = update.and_then(|poll| poll.job_id.as_deref());
-    super::parts::wear::close(tx, job, finished, terminal_id, nozzle_plan).await?;
+    super::parts::wear::close(tx, job, finished, terminal_id, closed_usage).await?;
     Ok(())
 }
 

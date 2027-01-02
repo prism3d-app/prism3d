@@ -30,6 +30,11 @@ pub(super) struct Sample<'a> {
     pub occupancy: &'a OccupancyStamps,
 }
 
+pub(super) struct ClosedUsage<'a> {
+    pub(super) plan: Option<&'a NozzlePlan>,
+    pub(super) abrasive_facts: Option<Vec<Uuid>>,
+}
+
 /// Keeps observed evidence through a failed write while this session lives.
 /// The durable copy is authoritative after a restart or lost commit reply.
 #[derive(Default)]
@@ -71,17 +76,18 @@ impl Usage {
         subject: Subject,
         update: Option<&PrinterStatus>,
         finished: bool,
-    ) -> sqlx::Result<Option<&NozzlePlan>> {
+    ) -> sqlx::Result<ClosedUsage<'_>> {
         let outcome = if finished {
             Outcome::Finished
         } else {
             Outcome::EndedWithoutSuccess
         };
         self.record(tx, subject, update, Some(outcome)).await?;
-        Ok(self
-            .pending
-            .as_ref()
-            .and_then(|(_, state)| state.nozzle_plan.as_ref()))
+        let state = self.pending.as_ref().map(|(_, state)| state);
+        Ok(ClosedUsage {
+            plan: state.and_then(|state| state.nozzle_plan.as_ref()),
+            abrasive_facts: state.and_then(State::abrasive_facts),
+        })
     }
 
     async fn record(

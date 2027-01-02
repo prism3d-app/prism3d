@@ -8,7 +8,15 @@ CREATE TABLE printer_part_print_wear (
     prints INTEGER CHECK (prints IS NULL OR (prints = 1 AND is_plate)),
     planned_filament_mg BIGINT CHECK (planned_filament_mg IS NULL OR
         (planned_filament_mg >= 0 AND nozzle_position IS NOT NULL AND NOT is_plate)),
+    abrasive_witness JSONB,
+    abrasive_check_after TIMESTAMPTZ,
+    abrasive_ms BIGINT,
+    CHECK ((abrasive_witness IS NULL) = (abrasive_check_after IS NULL)),
+    CHECK (abrasive_witness IS NULL OR (print_ms IS NOT NULL AND planned_filament_mg IS NOT NULL)),
+    CHECK (abrasive_ms IS NULL OR (abrasive_witness IS NOT NULL AND abrasive_ms BETWEEN 0 AND print_ms)),
     PRIMARY KEY (job_id, part_id)
 );
 
 CREATE INDEX printer_part_print_wear_part ON printer_part_print_wear (part_id);
+CREATE INDEX printer_part_print_wear_due ON printer_part_print_wear (abrasive_check_after, job_id, part_id)
+    WHERE abrasive_check_after IS NOT NULL;

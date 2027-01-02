@@ -80,10 +80,23 @@ feeds the fitting position `nozzle:bambu:right`, and 254 feeds
 route. A display name, the active heater, or a dual-head AMS slot does not
 identify the nozzle. Partial or changed plans do not add an estimate.
 
-Abrasive time still needs duration and material evidence for the same nozzle
-use. Do not spread the job's elapsed time over multiple nozzles or reuse a
-material label from the printer. The material answer belongs to Filament's
-retained evidence for the same usage fact, not the current spool.
+`wear.abrasive_ms` is the sum of measured intervals for which the whole
+verified plan used one tracked nozzle and Filament classified every use
+in the same direction. A wholly abrasive plan contributes its measured time.
+A wholly non-abrasive plan contributes a known zero. Mixed or unknown
+materials, changed spools and unsplit multi-nozzle timing do not establish a
+contribution. Do not replace missing evidence with a filament label.
+
+At a verified finish, Machines queues only eligible intervals with the exact
+usage feed and fact IDs. The optional worker uses the job-scoped Filament
+reader outside the Machines write transaction. A successful reread replaces
+that job's contribution; a temporarily unavailable owner leaves the last
+accepted result in place. Missing answers on recent jobs retry within a
+minute. Settled and older answers are rechecked hourly so explicit attribution
+corrections can revise totals without replaying or double-counting the job.
+Missing duration or feed evidence still leaves this field unknown: currently
+the supported Bambu feed reports and verified PrusaLink duration reports do not
+provide both inputs for the same job.
 
 Shared stock reads require workshop admission. Changes require the existing
 inventory grant and, for each printer a move touches, that printer's assignment

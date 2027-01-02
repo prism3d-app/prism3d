@@ -9,6 +9,7 @@ use uuid::Uuid;
 use super::{OccupancyStamps, Subject};
 use crate::printers::status::{Feed, NozzlePlan, Position, PrinterStatus, SlotTag};
 
+mod wear;
 mod wire;
 
 #[derive(Clone, Copy, Default, PartialEq, Serialize, Deserialize)]

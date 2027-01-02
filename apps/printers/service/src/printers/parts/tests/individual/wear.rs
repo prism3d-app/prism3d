@@ -9,6 +9,8 @@ use sea_query::{Expr, Func, Query};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+mod abrasive;
+
 fn fitted(printer: Uuid, position: &str) -> Value {
     json!({"kind":"printer","printer_id":printer,"position":position})
 }
@@ -61,7 +63,7 @@ async fn observation(
 async fn totals(workshop: &Workshop, id: &str, ms: Option<i64>, prints: Option<i64>) {
     assert_eq!(
         detail(workshop, id).await["wear"],
-        json!({"print_ms":ms,"prints":prints,"planned_filament_mg":null}),
+        json!({"print_ms":ms,"prints":prints,"planned_filament_mg":null,"abrasive_ms":null}),
         "{id}",
     );
 }

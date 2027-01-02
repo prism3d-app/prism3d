@@ -175,6 +175,8 @@ async fn resume(printer: &Runtime) -> Result<(), String> {
         .map_err(|error| format!("printer sessions failed to resume: {error}"))?;
     let worker = printer.clone();
     tokio::spawn(async move { worker.run_timelapses().await });
+    let worker = printer.clone();
+    tokio::spawn(async move { worker.run_part_wear().await });
     Ok(())
 }
 

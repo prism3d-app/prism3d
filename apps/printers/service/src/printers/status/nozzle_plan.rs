@@ -17,6 +17,12 @@ pub struct NozzleFeed {
     pub milligrams: i64,
 }
 
+impl NozzleFeed {
+    pub(in crate::printers) fn quantize(grams: f64) -> Option<i64> {
+        crate::numbers::truncated((grams * 1_000.0).round())
+    }
+}
+
 /// Kept with the job, not rebuilt from the printer's current configuration.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

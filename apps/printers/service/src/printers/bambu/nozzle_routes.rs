@@ -54,7 +54,7 @@ impl Layout {
             path,
             holder: feed.holder.clone(),
             position: feed.position,
-            milligrams: crate::numbers::truncated((feed.grams * 1_000.0).round())?,
+            milligrams: NozzleFeed::quantize(feed.grams)?,
         })
     }
 }
