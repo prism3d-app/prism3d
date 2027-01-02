@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { fireEvent, waitFor, within } from "@testing-library/dom";
-import type { IndividualDetail, IndividualPart, Place } from "../individual-api";
-import { admin, list, listUrl, missing, mountParts, partsUrl, user } from "./fixture";
+import type { IndividualDetail, IndividualPart, PartWear, Place } from "../individual-api";
+import { admin, list, listUrl, missing, mountParts, partsUrl, unknownWear, user } from "./fixture";
 
 const holding: Place = { kind: "holding" };
 const shelf: Place = { kind: "shelf", name: "Bin 3" };
@@ -39,11 +39,11 @@ function event(
 }
 
 function detail(part: IndividualPart, history = [event(part.place, 1)]): IndividualDetail {
-  return { part, history };
+  return { part, history, wear: unknownWear };
 }
 
-function listed(part: IndividualPart, return_shelf: string | null = null) {
-  return { ...part, return_shelf };
+function listed(part: IndividualPart, return_shelf: string | null = null, wear: PartWear = unknownWear) {
+  return { ...part, return_shelf, wear };
 }
 
 type Screen = ReturnType<typeof mountParts>["screen"];
@@ -76,10 +76,44 @@ test("a part in Holding opens its six cards and the back button restores focus",
   for (const name of ["Wear", "Upkeep", "History", "Details", "Purchase"]) {
     expect(screen.getByRole("region", { name })).not.toBeNull();
   }
+  expect(within(screen.getByRole("region", { name: "Wear" })).getByText("No wear recorded.")).not.toBeNull();
   expect(within(screen.getByRole("region", { name: "Purchase" })).getByText("Example Tools")).not.toBeNull();
   await click(screen, "Parts & supplies");
   const trigger = await screen.findByRole("button", { name: /^Hardened nozzle/ });
   expect(node.ownerDocument.activeElement).toBe(trigger);
+});
+
+test("shows known wear on the list and labels nozzle estimates without replacing unknowns with zero", async () => {
+  const wear: PartWear = {
+    ...unknownWear,
+    print_ms: 7_200_000,
+    planned_filament_mg: 6_400_000,
+    planned_abrasive_filament_mm: 3100,
+  };
+  const plate: IndividualPart = {
+    ...primary,
+    id: "plate",
+    details: { ...primary.details, kind: "plate", name: "Textured plate" },
+  };
+  const plain = { ...primary, id: "plain", details: { ...primary.details, name: "Unrecorded nozzle" } };
+  const { screen } = mountParts((url) => {
+    if (url === partsUrl) {
+      return Response.json([
+        listed(primary, null, wear),
+        listed(plate, null, { ...unknownWear, prints: 0 }),
+        listed(plain),
+      ]);
+    }
+    if (url === `${partsUrl}/${primary.id}`) return Response.json({ ...detail(primary), wear });
+    return missing();
+  });
+  await screen.findByRole("button", { name: /Textured plate.*0\s+prints/ });
+  await screen.findByRole("button", { name: /Unrecorded nozzle.*Not recorded/ });
+  await click(screen, /Hardened nozzle.*2 h.*printed/);
+  const card = within(await screen.findByRole("region", { name: "Wear" }));
+  for (const text of ["2 h", "6.4 kg", "3.1 m", "Estimated filament weight", "Estimated abrasive length"]) {
+    expect(card.getByText(text, { exact: true })).not.toBeNull();
+  }
 });
 
 test("the list shows recorded fit using the saved model name, without opening the fleet", async () => {

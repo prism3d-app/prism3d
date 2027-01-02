@@ -10,6 +10,7 @@ import { PartIntake } from "./part-intake";
 import { heading, inventoryList, itemScreen, needsReorder, readStatus, savedMessage } from "./presentation";
 import { SupplyEditor, type SupplyFormView } from "./supply-editor";
 import "./parts.css";
+import "./wear.css";
 import "./invoice.css";
 import "./catalog.css";
 

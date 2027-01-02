@@ -3,9 +3,10 @@ import { html, nothing, type TemplateResult } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import type { Model } from "../../fleet-data/parts-wire";
 import { catalogFacts, catalogFit, catalogTitle, reference } from "./catalog-facts";
-import type { IndividualDetail, IndividualPart, Place, PrinterOption } from "./individual-api";
+import type { IndividualDetail, IndividualPart, ListedPart, Place, PrinterOption } from "./individual-api";
 import { partKinds } from "./part-kinds";
 import { fitLabel } from "./presentation";
+import { wearCard, wearSummary } from "./wear-view";
 
 export function placeLabel(place: Place, printers: readonly PrinterOption[]): string {
   switch (place.kind) {
@@ -44,7 +45,7 @@ export function refersToPrinter(parts: readonly IndividualPart[], detail: Indivi
 }
 
 export function individualList(
-  parts: readonly IndividualPart[],
+  parts: readonly ListedPart[],
   printers: readonly PrinterOption[],
   models: readonly Model[],
   open: (id: string) => void,
@@ -56,8 +57,8 @@ export function individualList(
           ${repeat(
             parts,
             ({ id }) => id,
-            ({ id, details, place }) => html`<li>
-              <button type="button" class="printers-parts-row printers-parts-individual-row" data-part=${id} @click=${() => open(id)}>
+            ({ id, details, place, wear }) => html`<li>
+              <button type="button" class="printers-parts-row printers-parts-individual-row printers-parts-wear-row" data-part=${id} @click=${() => open(id)}>
                 <span class="printers-parts-item-label">
                   <span class="printers-parts-name">${details.name}</span>
                   <span class="printers-parts-hint">${placeLabel(place, printers)}${details.code ? ` · ${details.code}` : ""}${fitSummary(
@@ -65,6 +66,7 @@ export function individualList(
                     models,
                   )}</span>
                 </span>
+                ${wearSummary(details.kind, wear)}
                 <span class="printers-parts-arrow" aria-hidden="true">›</span>
               </button>
             </li>`,
@@ -171,7 +173,7 @@ function eventDate(entry: History, addedOn: string | null) {
 }
 
 export function individualCards(
-  { part: { details, place }, history }: IndividualDetail,
+  { part: { details, place }, history, wear }: IndividualDetail,
   printers: readonly PrinterOption[],
   models: readonly Model[],
   author: (entry: History["actor"]) => string,
@@ -200,7 +202,7 @@ export function individualCards(
             : nothing
         }
       </section>
-      ${facts("Wear", [], "No wear recorded.")}
+      ${wearCard(details.kind, wear)}
       ${facts("Upkeep", [], "No upkeep tasks yet.")}
       <section class="printers-parts-card" aria-label="History">
         <h2 class="printers-parts-title">History</h2>

@@ -4,7 +4,7 @@ mod intake;
 
 use axum::http::StatusCode;
 use prism3d_contracts::host::identity_v1::ProfileId;
-use sea_query::{Expr, ExprTrait, LockType, Query};
+use sea_query::{Expr, ExprTrait, JoinType, LockType, Query};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -15,6 +15,7 @@ pub(super) use self::detail::{Detail, detail};
 use self::history::Event;
 pub(super) use self::intake::add;
 use super::input::{CatalogUpdate, Details, Movement, Place, Replacement};
+use super::wear::{self, TOTAL_COLUMNS, Totals};
 use super::{PartId, PrinterId};
 
 const PARTS: &str = "printer_individual_parts";
@@ -58,6 +59,7 @@ pub(super) struct ListedPart {
     #[serde(flatten)]
     part: Part,
     return_shelf: Option<String>,
+    wear: Totals,
 }
 
 #[derive(sqlx::FromRow)]
@@ -65,6 +67,8 @@ struct ListedRow {
     #[sqlx(flatten)]
     part: PartRow,
     return_shelf: Option<String>,
+    #[sqlx(flatten)]
+    wear: Totals,
 }
 
 // Only the current place needs relational columns: the printer must exist,
@@ -153,7 +157,16 @@ pub(super) async fn list(pool: &Pool) -> ApiResult<Vec<ListedPart>> {
     let shelf = history::return_shelf()
         .and_where(Expr::col("part_id").eq(Expr::col((PARTS, "id"))))
         .take();
-    let select = parts().expr_as(shelf, "return_shelf").take();
+    let select = parts()
+        .expr_as(shelf, "return_shelf")
+        .columns(TOTAL_COLUMNS.map(|column| ("wear", column)))
+        .join_subquery(
+            JoinType::LeftJoin,
+            wear::grouped_totals(),
+            "wear",
+            Expr::col(("wear", "part_id")).equals((PARTS, "id")),
+        )
+        .take();
     let rows: Vec<ListedRow> = query_pool!(pool, select, query_as_with, fetch_all)
         .map_err(internal("list individual printer parts"))?;
     let mut parts = rows
@@ -162,6 +175,7 @@ pub(super) async fn list(pool: &Pool) -> ApiResult<Vec<ListedPart>> {
             Ok(ListedPart {
                 part: row.part.read()?,
                 return_shelf: row.return_shelf,
+                wear: row.wear,
             })
         })
         .collect::<ApiResult<Vec<_>>>()?;

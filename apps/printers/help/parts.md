@@ -17,6 +17,16 @@ where the fitted part will go before confirming. It returns to its last recorded
 to Holding if none is recorded. A move records what you did; it does not operate the printer.
 To stop using a part, choose **Retire it**. You can still open the retired part and read its history.
 
+## Read part wear
+
+The **Parts** list shows the recorded print time, or the number of prints for a plate.
+Open a part's **Wear** card to see its totals. **Not recorded** means Prism3D doesn't have
+evidence for that number; it's not the same as zero.
+
+Nozzle filament weight and abrasive filament length are slicer estimates, not measured extrusion.
+Prism3D only counts abrasive length when it can link the material to the nozzle used on the job.
+A mixed print may contribute just its known abrasive feeds.
+
 ## Add parts from the hardware catalog
 
 Open **Parts → Add part → A part from the catalog**. Search by brand, kind, name, or size.

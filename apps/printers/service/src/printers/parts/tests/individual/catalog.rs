@@ -65,6 +65,7 @@ async fn link_and_unlink_keep_the_same_part_custom_fit_purchase_place_and_prior_
     );
     let list = workshop.read_at(LIST).await;
     expected["return_shelf"] = json!("Bin B");
+    expected["wear"] = linked["wear"].clone();
     assert_eq!(list, json!([expected]));
 
     assert_eq!(

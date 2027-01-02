@@ -38,8 +38,16 @@ const part = z.object({
     purchase: z.nullable(purchase),
   }),
 });
+const counter = z.nullable(z.int().check(z.nonnegative()));
+const wear = z.object({
+  print_ms: counter,
+  prints: counter,
+  planned_filament_mg: counter,
+  planned_abrasive_filament_mm: counter,
+});
 const detail = z.object({
   part,
+  wear,
   history: z.array(
     z.object({
       part_revision: z.int(),
@@ -65,13 +73,14 @@ const detail = z.object({
 });
 const printerOption = z.object({ id: z.string(), name: z.string() });
 const printers = z.array(printerOption);
-const listedPart = z.extend(part, { return_shelf: z.nullable(z.string()) });
+const listedPart = z.extend(part, { return_shelf: z.nullable(z.string()), wear });
 const parts = z.array(listedPart);
 
 export type Place = z.infer<typeof place>;
 export type IndividualPart = z.infer<typeof part>;
 export type PartKind = IndividualPart["details"]["kind"];
 export type IndividualDetail = z.infer<typeof detail>;
+export type PartWear = z.infer<typeof wear>;
 export type ListedPart = z.infer<typeof listedPart>;
 export type PartPurchase = z.infer<typeof purchase>;
 export type PrinterOption = z.infer<typeof printerOption>;

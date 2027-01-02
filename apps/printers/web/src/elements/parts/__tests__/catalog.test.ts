@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { fireEvent, waitFor, within } from "@testing-library/dom";
 import type { IndividualDetail, ListedPart } from "../individual-api";
-import { input, list, listUrl, missing, mountParts, partsUrl, user } from "./fixture";
+import { input, list, listUrl, missing, mountParts, partsUrl, unknownWear, user } from "./fixture";
 
 const single = "e3d-unicorn-hf-obxidian";
 const singleName = /High Flow ObXidian Unicorn Nozzle/;
@@ -10,6 +10,7 @@ const initial: ListedPart = {
   revision: 1,
   place: { kind: "shelf", name: "Bin 3" },
   return_shelf: "Bin 3",
+  wear: unknownWear,
   details: {
     name: "Workshop nozzle",
     kind: "nozzle",
@@ -133,7 +134,7 @@ test("a single size is selected without a picker and one purchase creates distin
     }
     if (url === partsUrl) return Response.json(parts);
     const part = parts.find(({ id }) => url === `${partsUrl}/${id}`);
-    return part ? Response.json({ part, history: [event(part)] }) : missing();
+    return part ? Response.json({ part, wear: part.wear, history: [event(part)] }) : missing();
   });
   await search(screen, "e3d unicorn");
   await click(screen, singleName);
@@ -161,7 +162,7 @@ test("link and unlink restore the custom fit without moving or renaming the part
   const history = [event(part)];
   const { screen } = mountParts((url, init) => {
     if (url === partsUrl) return Response.json([part]);
-    if (url === `${partsUrl}/${part.id}`) return Response.json({ part, history });
+    if (url === `${partsUrl}/${part.id}`) return Response.json({ part, wear: part.wear, history });
     if (url !== `${partsUrl}/${part.id}/catalog` || init.method !== "PUT") return missing();
     const { revision, catalog_entry, catalog_size } = JSON.parse(String(init.body));
     expect(revision).toBe(part.revision);
@@ -198,7 +199,8 @@ test("link and unlink restore the custom fit without moving or renaming the part
 test("a changed part does not allow a stale association to be sent again", async () => {
   const { screen } = mountParts((url) => {
     if (url === partsUrl) return Response.json([initial]);
-    if (url === `${partsUrl}/${initial.id}`) return Response.json({ part: initial, history: [event(initial)] });
+    if (url === `${partsUrl}/${initial.id}`)
+      return Response.json({ part: initial, wear: initial.wear, history: [event(initial)] });
     return new Response(null, { status: 409 });
   });
   await click(screen, /^Workshop nozzle/);

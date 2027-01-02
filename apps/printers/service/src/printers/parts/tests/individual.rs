@@ -125,6 +125,7 @@ async fn identical_parts_have_separate_records_and_optional_purchase_details() {
         .unwrap();
     let mut expected = saved["part"].clone();
     expected["return_shelf"] = json!("Bin A");
+    expected["wear"] = saved["wear"].clone();
     assert_eq!(*listed, expected);
 }
 

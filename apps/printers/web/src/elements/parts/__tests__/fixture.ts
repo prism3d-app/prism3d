@@ -2,11 +2,18 @@ import { afterEach, expect } from "bun:test";
 import { installRuntime, type Session } from "@prism3d/shared/runtime";
 import { fireEvent, waitFor, within } from "@testing-library/dom";
 import type { Inventory, Item, ItemDetail, Movement } from "../../../fleet-data/parts-wire";
+import type { PartWear } from "../individual-api";
 import { element } from "../parts";
 
 export const listUrl = "/api/printers/supplies";
 export const partsUrl = "/api/printers/parts";
 export const itemUrl = `${listUrl}/nozzle`;
+export const unknownWear: PartWear = {
+  print_ms: null,
+  prints: null,
+  planned_filament_mg: null,
+  planned_abrasive_filament_mm: null,
+};
 export const modelChoices = [
   { id: "mk4s", name: "Prusa MK4S" },
   { id: "core-one", name: "CORE One" },

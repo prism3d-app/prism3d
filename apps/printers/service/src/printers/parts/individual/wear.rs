@@ -6,7 +6,7 @@ pub(crate) use abrasive::run as reconcile_abrasive_wear;
 #[cfg(test)]
 pub(in crate::printers::parts) use abrasive::{Reconciled, reconcile_one};
 
-use sea_query::{Expr, ExprTrait, Func, Query};
+use sea_query::{Expr, ExprTrait, Func, Query, SelectStatement};
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -175,26 +175,30 @@ pub(super) struct Totals {
     pub planned_abrasive_filament_mm: Option<i64>,
 }
 
+pub(super) const TOTAL_COLUMNS: [&str; 4] = [
+    "print_ms",
+    "prints",
+    "planned_filament_mg",
+    "planned_abrasive_filament_mm",
+];
+
+fn aggregate() -> SelectStatement {
+    let mut query = Query::select();
+    query.from(WEAR);
+    for column in TOTAL_COLUMNS {
+        query.expr_as(
+            Expr::from(Func::sum(Expr::col(column))).cast_as("bigint"),
+            column,
+        );
+    }
+    query
+}
+
+pub(super) fn grouped_totals() -> SelectStatement {
+    aggregate().column("part_id").group_by_col("part_id").take()
+}
+
 pub(super) async fn totals(tx: &mut Transaction<'_>, part: Uuid) -> sqlx::Result<Totals> {
-    let statement = Query::select()
-        .expr_as(
-            Expr::from(Func::sum(Expr::col("print_ms"))).cast_as("bigint"),
-            "print_ms",
-        )
-        .expr_as(
-            Expr::from(Func::sum(Expr::col("prints"))).cast_as("bigint"),
-            "prints",
-        )
-        .expr_as(
-            Expr::from(Func::sum(Expr::col("planned_filament_mg"))).cast_as("bigint"),
-            "planned_filament_mg",
-        )
-        .expr_as(
-            Expr::from(Func::sum(Expr::col("planned_abrasive_filament_mm"))).cast_as("bigint"),
-            "planned_abrasive_filament_mm",
-        )
-        .from(WEAR)
-        .and_where(Expr::col("part_id").eq(part))
-        .take();
+    let statement = aggregate().and_where(Expr::col("part_id").eq(part)).take();
     query_tx!(tx, statement, query_as_with, fetch_one)
 }

@@ -61,11 +61,16 @@ async fn observation(
 }
 
 async fn totals(workshop: &Workshop, id: &str, ms: Option<i64>, prints: Option<i64>) {
-    assert_eq!(
-        detail(workshop, id).await["wear"],
-        json!({"print_ms":ms,"prints":prints,"planned_filament_mg":null,"planned_abrasive_filament_mm":null}),
-        "{id}",
-    );
+    let expected = json!({"print_ms":ms,"prints":prints,"planned_filament_mg":null,"planned_abrasive_filament_mm":null});
+    assert_eq!(detail(workshop, id).await["wear"], expected, "{id}");
+    let list = workshop.read_at(super::LIST).await;
+    let part = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|part| part["id"] == id)
+        .unwrap();
+    assert_eq!(part["wear"], expected, "{id}");
 }
 
 async fn workshop() -> Workshop {
