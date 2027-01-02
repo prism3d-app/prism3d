@@ -1,6 +1,6 @@
 import { withDraftParts } from "./draft-parts";
 import type { Plate } from "./editor-document";
-import { emptyPlan } from "./editor-plan";
+import { emptyPlan, type Plan } from "./editor-plan";
 import type { PartRef } from "./part-membership";
 import { partKey, samePart } from "./part-placements";
 import type { BoundOverrides } from "./part-plan";
@@ -21,18 +21,17 @@ function copyTargets(copies: readonly PlanCopy[]) {
   return targets;
 }
 
-export function editPartPlans(plate: Plate, removed: readonly PartRef[], copies: readonly PlanCopy[]) {
-  const { plan, draftParts } = plate;
-  if ((!plan?.settings.size && !draftParts) || (!removed.length && !copies.length)) return plate;
+function membershipEdit(removed: readonly PartRef[], copies: readonly PlanCopy[]) {
   const deleted = new Set(removed.map(partKey));
   const bySource = copyTargets(copies);
-  function edit<T extends { readonly ref: PartRef }>(local: readonly T[]) {
+  return function edit<T extends { readonly ref: PartRef }>(local: readonly T[]) {
     const added = local.flatMap((entry) => (bySource.get(partKey(entry.ref)) ?? []).map((ref) => ({ ...entry, ref })));
     const remaining = local.filter(({ ref }) => !deleted.has(partKey(ref)));
     return added.length || remaining.length !== local.length ? [...remaining, ...added] : local;
-  }
-  const updated = draftParts ? withDraftParts(plate, edit(draftParts)) : plate;
-  if (!plan?.settings.size) return updated;
+  };
+}
+
+function editProfiles(plan: Plan, edit: ReturnType<typeof membershipEdit>) {
   const settings = new Map(plan.settings);
   let changed = false;
   for (const [key, profile] of settings) {
@@ -42,7 +41,16 @@ export function editPartPlans(plate: Plate, removed: readonly PartRef[], copies:
       changed = true;
     }
   }
-  return changed ? { ...updated, plan: { ...plan, settings } } : updated;
+  return changed ? { ...plan, settings } : plan;
+}
+
+export function editPartPlans(plate: Plate, removed: readonly PartRef[], copies: readonly PlanCopy[]) {
+  const { plan, draftParts } = plate;
+  if ((!plan?.settings.size && !draftParts) || (!removed.length && !copies.length)) return plate;
+  const edit = membershipEdit(removed, copies);
+  const updated = draftParts ? withDraftParts(plate, edit(draftParts)) : plate;
+  const next = plan?.settings.size ? editProfiles(plan, edit) : plan;
+  return next === plan ? updated : { ...updated, plan: next };
 }
 
 function emptyProfile({ distributionId, filaments }: BoundOverrides): BoundOverrides {

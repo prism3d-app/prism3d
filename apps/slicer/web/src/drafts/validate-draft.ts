@@ -38,6 +38,7 @@ const plateId = (value: unknown): value is string => typeof value === "string" &
 const plateName = (value: unknown): value is string => typeof value === "string" && value.length <= 256;
 const ordinal = (value: unknown): value is number => count(value, 0xffffffff);
 const validTarget = optional(isPhysicalTargetSelection);
+const validSetup = optional(isPrintSetup);
 const validGlobals = optional(isGlobalProcess);
 const validDraftProcess = optional(isDraftValues);
 
@@ -179,20 +180,17 @@ function plate(value: unknown, ref: (value: unknown) => boolean, budget: Budget)
   return membership.ok && plan(parsed.value.plan, ref, budget);
 }
 
+function validSettings(value: Readonly<Record<string, unknown>>) {
+  const { physicalTarget, printSetup, globalProcess, draftProcess } = value;
+  if (!validTarget(physicalTarget) || !validSetup(printSetup)) return false;
+  return validGlobals(globalProcess) && validDraftProcess(draftProcess);
+}
+
 function document(value: unknown, sources: DraftPayload["sources"]): value is DocumentSnapshot {
   if (!isRecord(value)) return false;
-  const { plates, nextPlate, nextCopy, physicalTarget, globalProcess, draftProcess } = value;
-  if (
-    !isList(plates) ||
-    !count(plates.length, MAX_PLATES) ||
-    !count(nextPlate, 0xffffffff) ||
-    !count(nextCopy, 0xffffffff) ||
-    !validTarget(physicalTarget) ||
-    !optional(isPrintSetup)(value["printSetup"]) ||
-    !validGlobals(globalProcess) ||
-    !validDraftProcess(draftProcess)
-  )
-    return false;
+  const { plates, nextPlate, nextCopy } = value;
+  if (!isList(plates) || !count(plates.length, MAX_PLATES)) return false;
+  if (!ordinal(nextPlate) || !ordinal(nextCopy) || !validSettings(value)) return false;
   const sourceIds = new Set([0, ...sources.map(({ id }) => id)]);
   const ref = (value: unknown) => isPartRef(value) && sourceIds.has(value.source) && (value.copy ?? 0) < nextCopy;
   const budget = { remaining: MAX_PLACEMENT_RECORDS };

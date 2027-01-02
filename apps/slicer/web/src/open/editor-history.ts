@@ -159,21 +159,26 @@ function sameGlobals(a: GlobalProcess, b: GlobalProcess) {
   );
 }
 
-function matchesOriginal(
-  { id, sourceNumber, name, locked, lockedParts, plan, membership, draftProcess, draftParts }: Plate,
-  original: Plate | undefined,
-) {
+function matchesOriginal(plate: Plate, original: Plate | undefined) {
   return (
-    original?.id === id &&
-    original.sourceNumber === sourceNumber &&
-    original.name === name &&
-    original.locked === locked &&
-    sameLocks(original.lockedParts, lockedParts) &&
-    sameValues(original.draftProcess, draftProcess) &&
-    sameDraftParts(original.draftParts, draftParts) &&
-    samePlan(original.plan, plan) &&
-    (membership === original.membership || JSON.stringify(membership) === JSON.stringify(original.membership))
+    original?.id === plate.id &&
+    original.sourceNumber === plate.sourceNumber &&
+    original.name === plate.name &&
+    original.locked === plate.locked &&
+    sameLocks(original.lockedParts, plate.lockedParts) &&
+    sameSettings(original, plate) &&
+    sameMembership(plate.membership, original.membership)
   );
+}
+
+function sameSettings(a: Plate, b: Plate) {
+  return (
+    sameValues(a.draftProcess, b.draftProcess) && sameDraftParts(a.draftParts, b.draftParts) && samePlan(a.plan, b.plan)
+  );
+}
+
+function sameMembership(a: Plate["membership"], b: Plate["membership"]) {
+  return a === b || JSON.stringify(a) === JSON.stringify(b);
 }
 
 function sameLocks(a: Plate["lockedParts"], b: Plate["lockedParts"]) {
