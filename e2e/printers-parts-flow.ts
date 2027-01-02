@@ -1,7 +1,26 @@
 import { expect, type Page } from "@playwright/test";
 
 const inventory = "/printers/parts";
+const partsApi = "/api/printers/parts";
 export const suppliesApi = "/api/printers/supplies";
+
+/** A printer fixture with fitted stock must release its parts before deletion. */
+export async function moveFittedPartsToHolding(page: Page, printer: string) {
+  const listed = await page.request.get(partsApi);
+  expect(listed.status()).toBe(200);
+  const parts = (await listed.json()) as {
+    id: string;
+    revision: number;
+    place: { kind: string; printer_id?: string };
+  }[];
+  for (const { id, revision, place } of parts) {
+    if (place.kind !== "printer" || place.printer_id !== printer) continue;
+    const moved = await page.request.post(`${partsApi}/${id}/moves`, {
+      data: { revision, destination: { kind: "holding" } },
+    });
+    expect(moved.status()).toBe(204);
+  }
+}
 
 export async function openSupplies(page: Page) {
   await page.goto(inventory);

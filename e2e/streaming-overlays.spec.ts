@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { printerFixture, snapmakerU1 } from "./printer-fixture";
+import { moveFittedPartsToHolding } from "./printers-parts-flow";
 import { expectUnauthorized, signIn } from "./sign-in";
 import { expectLearnMoreEndsTitleRow } from "./title-row";
 import { addSlotPrinter } from "./workshop-spool";
@@ -165,6 +166,7 @@ test("an OBS bearer grants only the selected facts, never a workshop session, an
     expect((await page.request.delete(`${grants}/${grant.id}`)).status()).toBe(204);
     await expectUnauthorized(request, [overlay], headers);
   } finally {
+    await moveFittedPartsToHolding(page, id);
     expect((await page.request.delete(`/api/printers/${id}`)).status()).toBe(204);
   }
 });
