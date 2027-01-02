@@ -627,8 +627,8 @@ async fn adding_a_u1_records_factory_fittings_without_purchase_data_and_editing_
     let db = common::database().await;
     let Saved { app, moonraker, id } = saved_printer(&db).await;
     let seeded = parts(&app).await;
-    // One plate and four hotends and toolheads, not additional parts for built-in nozzles.
-    assert_eq!(seeded.len(), 9);
+    // The catalog names one plate and four toolheads, hotends and separately tracked nozzles.
+    assert_eq!(seeded.len(), 13);
     assert!(seeded.iter().all(|part| {
         part["revision"] == 1
             && part["place"]["printer_id"] == json!(id)

@@ -145,7 +145,7 @@ test("a reviewed replacement moves both parts and updates the open printer card"
 test("a plate can be changed from the fitted screen without operating the printer", async ({ page }) => {
   const name = "Fitted plate swap fixture";
   const created = await page.request.post("/api/printers", {
-    data: { name, address: "127.0.0.1:9090", token: "idle-token", model: "snapmaker-u1" },
+    data: { name, address: "127.0.0.1:9090", token: "idle-token", model: "other-moonraker" },
   });
   expect(created.status()).toBe(201);
   const saved = (await created.json()) as { id: string };

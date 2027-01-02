@@ -62,9 +62,9 @@ plates or the unassigned bed position is already occupied by a different part.
 
 When adding a saved printer, Machines creates its explicit, unconditional factory fittings in
 the same transaction. It only uses the pinned catalog's default setup for that exact model ID;
-compatible spares and other models' or variants' fittings are not defaults. If the catalog
-describes a nozzle built into the same hotend assembly, that assembly gets one record. Opening
-history identifies the factory setup and catalog release, not a printer report. These parts have
+compatible spares and other models' or variants' fittings are not defaults. Only explicitly
+catalogued positions become part records. Opening history identifies the factory setup and catalog
+release, not a printer report. These parts have
 no purchase details. Editing or reconnecting an existing printer does not create them again.
 
 The job journal retains a printer-reported print duration at opening and at the

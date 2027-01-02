@@ -49,17 +49,6 @@ struct Part {
     kind: String,
 }
 
-impl Setup {
-    fn paired(&self, fitting: &Fitting, from: &str, to: &str) -> Option<&Fitting> {
-        let other = format!("{}{to}", fitting.position.strip_suffix(from)?);
-        self.fittings.iter().find(|candidate| {
-            candidate.condition.is_none()
-                && candidate.position == other
-                && candidate.part_id == fitting.part_id
-        })
-    }
-}
-
 impl Catalog {
     fn drafts(&self, printer: PrinterId, model: &str) -> Vec<NewPart> {
         let Some(setup) = self
@@ -73,31 +62,15 @@ impl Catalog {
             .fittings
             .iter()
             .filter(|fitting| fitting.condition.is_none())
-            .filter_map(|fitting| self.draft(setup, fitting, printer, model))
+            .filter_map(|fitting| self.draft(fitting, printer, model))
             .collect()
     }
 
-    fn draft(
-        &self,
-        setup: &Setup,
-        fitting: &Fitting,
-        printer: PrinterId,
-        model: &str,
-    ) -> Option<NewPart> {
+    fn draft(&self, fitting: &Fitting, printer: PrinterId, model: &str) -> Option<NewPart> {
         let part = self.parts.iter().find(|part| part.id == fitting.part_id)?;
         let kind: Kind =
             serde_json::from_value(serde_json::Value::String(part.kind.replace('-', "_"))).ok()?;
-        // The catalog can describe a nozzle built into a hotend at both positions.
-        // One physical assembly has one record, even when its nozzle spec is also published.
-        if matches!(kind, Kind::Hotend) && setup.paired(fitting, ".nozzle", ".hotend").is_some() {
-            return None;
-        }
-        let diameter = fitting.nozzle_diameter_mm.or_else(|| {
-            setup
-                .paired(fitting, ".hotend", ".nozzle")?
-                .nozzle_diameter_mm
-        });
-        let name = diameter.map_or_else(
+        let name = fitting.nozzle_diameter_mm.map_or_else(
             || part.name.clone(),
             |mm| format!("{} · {mm} mm", part.name),
         );
@@ -174,19 +147,26 @@ mod tests {
     }
 
     #[test]
-    fn the_bundled_u1_setup_records_the_hotend_and_its_built_in_nozzle_as_one_part() {
+    fn the_bundled_u1_setup_keeps_separate_catalogued_nozzles_and_hotends() {
         let drafts = CATALOG.drafts(PrinterId(Uuid::nil()), "snapmaker-u1");
-        assert_eq!(drafts.len(), 9);
-        let hotends: Vec<_> = drafts
+        assert_eq!(drafts.len(), 13);
+        let nozzles: Vec<_> = drafts
             .iter()
-            .filter(|part| matches!(part.details.kind, Kind::Hotend))
+            .filter(|part| matches!(part.details.kind, Kind::Nozzle))
             .collect();
-        assert_eq!(hotends.len(), 4);
+        assert_eq!(nozzles.len(), 4);
         assert!(
-            hotends
+            nozzles
                 .iter()
                 .all(|part| part.details.name
                     == "Hot End for Snapmaker U1 (Stainless Steel) · 0.4 mm")
+        );
+        assert_eq!(
+            drafts
+                .iter()
+                .filter(|part| matches!(part.details.kind, Kind::Hotend))
+                .count(),
+            4
         );
     }
 }
