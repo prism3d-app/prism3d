@@ -130,7 +130,7 @@ export function depthControls(draft: Depth, options: DepthOptions) {
   const { step, end } = draft;
   const fixedEdit = !!step && end === undefined;
   return html`
-    <form class="cad-editor-extrude-card" ?data-fixed-edit=${fixedEdit} ?data-two-sides=${two} aria-label="Extrude" @submit=${(
+    <form class="cad-editor-extrude-card" ?data-fixed-edit=${fixedEdit} aria-label="Extrude" @submit=${(
       event: SubmitEvent,
     ) => {
       event.preventDefault();
@@ -152,7 +152,7 @@ function depthInputs(draft: Depth, options: DepthOptions, fixedEdit: boolean, wa
     ${resultControl(target, !!step, pending, result)}
     ${opposite === undefined ? endControl(end, canChooseEnd(draft), pending, ready, chooseEnd, submit) : nothing}
     ${sideChoice(draft, chooseSides)}
-    <div class="cad-editor-extrude-fields" ?data-fixed-edit=${fixedEdit}>
+    <div class="cad-editor-extrude-fields" ?data-stacked=${fixedEdit || opposite !== undefined}>
       ${end ? nothing : depthField(draft, "text", warn, options)}
       ${opposite === undefined ? nothing : depthField(draft, "opposite", warn, options)}
       ${targetControl(target, !!step, pending, () => result(true))}

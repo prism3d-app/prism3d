@@ -28,8 +28,7 @@ cad-editor .cad-editor-extrude-card[data-fixed-edit] {
   overflow-wrap: anywhere;
 }
 
-cad-editor .cad-editor-extrude-fields[data-fixed-edit],
-cad-editor .cad-editor-extrude-card[data-two-sides] .cad-editor-extrude-fields {
+cad-editor .cad-editor-extrude-fields[data-stacked] {
   grid-template-columns: minmax(0, 1fr);
   width: 100%;
 }
