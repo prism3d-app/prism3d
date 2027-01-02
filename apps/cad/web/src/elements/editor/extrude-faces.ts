@@ -1,15 +1,25 @@
 import type { ViewportClick } from "@prism3d/shared/viewport";
 import type { ViewportView } from "@prism3d/shared/viewport-view";
-import { html, nothing } from "lit";
+import { html, nothing, type ReactiveControllerHost } from "lit";
 import { find, referenceTo } from "../../engine/find";
 import { DrawStore } from "../../open/drawing";
-import type { Picked } from "../../select/parts";
+import type { Model, Picked } from "../../select/parts";
 import { pickAt } from "../../select/pick";
-import type { Depth } from "./extrude-draft";
+import { type Depth, extentFocus } from "./extrude-draft";
 import { selectionNames } from "./selected";
 import { sizeIn } from "./sketch-input";
 
 type Draft = { readonly input: Depth; readonly previous: Depth; readonly drawing?: DrawStore; readonly unnamed?: true };
+
+function exactFace(models: readonly Model[], part: Picked) {
+  const at = models.findIndex(({ id }) => id === part.body);
+  if (at < 0) return undefined;
+  const topologies = models.map(({ parts }) => parts?.topology ?? { faces: [], edges: [], corners: [] });
+  const reference = referenceTo(topologies, "face", { body: at, index: part.index });
+  if (reference?.kind !== "face") return undefined;
+  const named = find(topologies, reference);
+  return named.ok && named.part.body === at && named.part.index === part.index ? reference : undefined;
+}
 
 export function faceControls(
   draft: Depth,
@@ -46,7 +56,7 @@ export class ExtrudeFaces {
   constructor(
     private readonly current: (draft: Depth) => boolean,
     private readonly begin: (draft: Depth, focus: string | false) => void,
-    private readonly update: () => void,
+    private readonly host: HTMLElement & ReactiveControllerHost,
   ) {}
 
   get drawing() {
@@ -64,7 +74,10 @@ export class ExtrudeFaces {
   open(input: Depth, previous: Depth) {
     const draft: Draft = { input, previous };
     this.#draft = draft;
-    this.update();
+    this.host.requestUpdate();
+    void this.host.updateComplete.then(() => {
+      if (this.#draft?.input === input) this.host.querySelector<HTMLElement>(".cad-editor-face-back")?.focus();
+    });
     void input.open.prepareExtrudeFace(input.base.number, input.step?.id).then(
       (packet) => this.#prepared(draft, packet),
       () => this.#prepared(draft, undefined),
@@ -75,7 +88,7 @@ export class ExtrudeFaces {
     if (draft !== this.#draft) return;
     if (!this.current(draft.input)) {
       this.reset();
-      this.update();
+      this.host.requestUpdate();
       return;
     }
     const drawing = new DrawStore();
@@ -87,20 +100,16 @@ export class ExtrudeFaces {
     }
     drawing.selection.request("face");
     this.#draft = { ...draft, drawing };
-    this.update();
+    this.host.requestUpdate();
   }
 
   pick(part: Picked | undefined) {
     const draft = this.#draft;
     if (!draft?.drawing || part?.kind !== "face" || !this.current(draft.input)) return false;
-    const { models } = draft.drawing.selection;
-    const topologies = models.map(({ parts }) => parts?.topology ?? { faces: [], edges: [], corners: [] });
-    const at = models.findIndex(({ id }) => id === part.body);
-    const endFace = at < 0 ? undefined : referenceTo(topologies, "face", { body: at, index: part.index });
-    const exact = endFace?.kind === "face" ? find(topologies, endFace) : undefined;
-    if (endFace?.kind !== "face" || !exact?.ok || exact.part.body !== at || exact.part.index !== part.index) {
+    const endFace = exactFace(draft.drawing.selection.models, part);
+    if (!endFace) {
       this.#draft = { ...draft, unnamed: true };
-      this.update();
+      this.host.requestUpdate();
       return true;
     }
     const faceName = selectionNames(draft.input.open.shown, draft.drawing).fullName(part);
@@ -109,7 +118,7 @@ export class ExtrudeFaces {
     return true;
   }
 
-  pickOnModel(view: ViewportView | null, at: ViewportClick) {
+  pickOnModel(view: Pick<ViewportView, "sight"> | null, at: ViewportClick) {
     if (!this.drawing || !view?.sight) return false;
     this.pick(pickAt(this.drawing.selection.models, view.sight, at, "face"));
     return true;
@@ -121,7 +130,7 @@ export class ExtrudeFaces {
       <h2 class="cad-editor-inspection-title">Choose the end face</h2>
       <p>${this.drawing ? "Pick a flat face on the model or under Bodies." : "Loading faces…"}</p>
       ${this.#draft.unnamed ? html`<p role="alert">CAD can’t identify that face. Pick another face.</p>` : nothing}
-      <button type="button" data-action="secondary" @click=${this.#back}>Cancel face pick</button>
+      <button type="button" class="cad-editor-face-back" data-action="secondary" @click=${this.#back}>Cancel face pick</button>
     </section>`;
   }
 
@@ -129,6 +138,6 @@ export class ExtrudeFaces {
     const previous = this.#draft?.previous;
     if (!previous) return;
     this.reset();
-    this.begin(previous, false);
+    this.begin(previous, extentFocus(previous));
   };
 }

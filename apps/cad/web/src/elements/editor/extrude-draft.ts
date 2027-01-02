@@ -147,9 +147,13 @@ export function existing(open: OpenDesign, step: Step): Depth | undefined {
     step,
     ...savedDepth(input),
   } as const;
+  return applySavedTarget(draft, input);
+}
+
+function applySavedTarget(draft: Depth, input: ExtrudeInput | CutInput | FaceExtrudeInput) {
   if (!("target" in input) || !input.target) return draft;
-  const target = targetsOf(open).find(({ id }) => id === input.target?.body);
-  return target && { ...draft, target, reverse: "reverse" in input && input.reverse };
+  const target = targetsOf(draft.open).find(({ id }) => id === input.target?.body);
+  return target && { ...draft, target, reverse: input.reverse };
 }
 
 /** A new cut into its support goes inward. Reopened cuts use only their stored direction. */

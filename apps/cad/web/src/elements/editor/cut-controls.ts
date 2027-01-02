@@ -56,7 +56,7 @@ export function endControl(
       ${
         through
           ? html`<button id="cad-cut-through" type="button" class="chip cad-editor-extrude-result" aria-pressed=${end === "through"}
-            ?disabled=${pending} @click=${() => choose("through")} @keydown=${enter}>Through all</button>`
+            ?disabled=${pending} @click=${() => choose("through")} @keydown=${end === "through" ? enter : nothing}>Through all</button>`
           : nothing
       }
       <button id="cad-extrude-face" type="button" class="chip cad-editor-extrude-result" aria-pressed=${end === "face"}

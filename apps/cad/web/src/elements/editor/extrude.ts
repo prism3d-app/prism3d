@@ -35,11 +35,7 @@ export class CadExtrude {
     (draft) => this.#valid(draft),
     () => this.host.requestUpdate(),
   );
-  readonly faces = new ExtrudeFaces(
-    (draft) => this.#valid(draft),
-    (draft, focus) => this.#begin(draft, focus),
-    () => this.host.requestUpdate(),
-  );
+  readonly faces: ExtrudeFaces;
   #dragText: string | undefined;
   readonly #handle = new ExtrudeHandle(
     () => {
@@ -62,6 +58,11 @@ export class CadExtrude {
     private readonly canStart: () => boolean,
     private readonly editSketch: (step: Step) => void,
   ) {
+    this.faces = new ExtrudeFaces(
+      (draft) => this.#valid(draft),
+      (draft, focus) => this.#begin(draft, focus),
+      host,
+    );
     host.addEventListener("viewport-camera", () => {
       if (this.#depth) host.requestUpdate();
     });
@@ -214,7 +215,6 @@ export class CadExtrude {
   }
 
   status = () => controls.extrudeStatus(statusOf(this.#mode));
-
   render(view: ViewportView | undefined) {
     if (this.faces.active) return this.faces.render();
     const mode = this.#mode;
