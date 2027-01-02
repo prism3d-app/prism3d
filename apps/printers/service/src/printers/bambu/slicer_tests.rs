@@ -19,7 +19,12 @@ const TWO_PLATES: &str = r##"<?xml version="1.0" encoding="UTF-8"?>
 </config>"##;
 
 fn amounts(xml: &str, plate: u32) -> Option<Vec<(u32, f64)>> {
-    planned(xml, plate).map(|plan| plan.grams)
+    planned(xml, plate).map(|plan| {
+        plan.filaments
+            .into_iter()
+            .map(|f| (f.id, f.grams))
+            .collect()
+    })
 }
 
 #[test]
@@ -51,10 +56,18 @@ fn h2d() -> Value {
 }
 
 fn fed(print: &Value, planned: &[(u32, f64)]) -> Vec<(String, i32, f64)> {
-    feeds(print, &positions(print), planned)
+    let planned: Vec<_> = planned
+        .iter()
+        .map(|&(id, grams)| FilamentAmount {
+            id,
+            grams,
+            millimeters: None,
+        })
+        .collect();
+    feeds(print, &positions(print), &planned)
         .0
         .into_iter()
-        .map(|feed| (feed.holder, feed.position, feed.grams))
+        .map(|f| (f.feed.holder, f.feed.position, f.feed.grams))
         .collect()
 }
 
@@ -124,7 +137,11 @@ fn feeds_are_attached_only_for_the_planned_job_and_plate() {
         job_id: Some("2201".to_string()),
         plate: 2,
         amounts: Amounts {
-            grams: vec![(1, 12.0)],
+            filaments: vec![FilamentAmount {
+                id: 1,
+                grams: 12.0,
+                millimeters: None,
+            }],
             complete: true,
         },
     };
@@ -204,13 +221,15 @@ fn dual_external_routes_follow_wire_ids_not_order_or_the_active_extruder() {
                 path: NozzlePath::BambuLeft,
                 holder: "external:254".into(),
                 position: 1,
-                milligrams: 27_500
+                milligrams: 27_500,
+                millimeters: Some(9000),
             },
             NozzleFeed {
                 path: NozzlePath::BambuRight,
                 holder: "external:255".into(),
                 position: 1,
-                milligrams: 90_250
+                milligrams: 90_250,
+                millimeters: Some(30_100),
             },
         ]))
     );
@@ -223,8 +242,14 @@ fn dual_external_routes_follow_wire_ids_not_order_or_the_active_extruder() {
     print["ams"] = json!({"ams":[{"id":"0", "tray":[{"id":"0","tray_type":"PLA"}]}]});
     assert_eq!(
         nozzle_plan(&print, "bambu-h2d", "094-TEST", grams.clone()),
-        Some(NozzlePlan::Unresolved),
-        "the AMS holder has no proven nozzle route",
+        Some(NozzlePlan::PartiallyRouted(vec![NozzleFeed {
+            path: NozzlePath::BambuRight,
+            holder: "external:255".into(),
+            position: 1,
+            milligrams: 90_250,
+            millimeters: Some(30_100),
+        }])),
+        "the unresolved AMS holder does not erase the known external feed",
     );
     print["subtask_id"] = json!("0");
     assert_eq!(nozzle_plan(&print, "bambu-h2d", "094-TEST", grams), None);
@@ -247,6 +272,7 @@ fn a_fixed_nozzle_routes_only_a_complete_unambiguous_plan() {
             holder: "ams:0".into(),
             position: 1,
             milligrams: 3000,
+            millimeters: Some(1000),
         }]))
     );
     let partial = planned(
@@ -265,4 +291,26 @@ fn a_fixed_nozzle_routes_only_a_complete_unambiguous_plan() {
         Some(NozzlePlan::Unresolved),
         "duplicated physical feed position",
     );
+}
+
+#[test]
+fn lengths_for_the_same_feed_add_without_deriving_missing_meters_from_grams() {
+    let print = json!({"mapping":[0,0], "ams":{"ams":[{"id":"0","tray":[{"id":"0"}]}]}});
+    for (second, expected) in [
+        ("used_m=\"1.03\"", Some(1260)),
+        ("", None),
+        ("used_m=\"-2\"", None),
+    ] {
+        let xml = format!(
+            r#"<config><plate><filament id="1" used_g="1" used_m="0.23"/><filament id="2" used_g="4" {second}/></plate></config>"#,
+        );
+        let plan = planned(&xml, 1).unwrap();
+        let (feeds, complete) = feeds(&print, &positions(&print), &plan.filaments);
+        assert!(complete && plan.complete);
+        let [feed] = feeds.as_slice() else {
+            panic!("one physical feed")
+        };
+        assert_eq!(feed.millimeters, expected);
+        assert_eq!(feed.feed.grams, 5.0);
+    }
 }

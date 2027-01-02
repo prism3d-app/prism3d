@@ -1,7 +1,8 @@
 //! What the slicer planned a Bambu job to use, and which AMS position or external holder feeds each
 //! of its filaments (#12).
 //!
-//! The grams are `used_g` for each `filament` of the plate in the 3MF's `Metadata/slice_info.config`.
+//! Each `filament` of the plate in `Metadata/slice_info.config` can report grams (`used_g`)
+//! and meters of input filament (`used_m`).
 //! A filament's `id` counts the project's filaments from 1. The printer's report says which spot
 //! feeds each in `print.mapping`: one value for each project filament, in that order, written as
 //! `unit << 8 | tray`, with `0xFFFF` for a filament the plate does not use and units 254 and 255
@@ -23,6 +24,7 @@ const UNUSED: u64 = 0xFFFF;
 /// The most grams one spot may be planned to feed. More is no real print, and would not fit what
 /// the filament service stores.
 const MAX_GRAMS: f64 = 100_000.0;
+const MAX_METERS: f64 = 100_000.0;
 
 /// The grams one job's plate planned for each project filament it uses, by the filament's id.
 #[derive(Debug, Clone, PartialEq)]
@@ -46,11 +48,18 @@ impl Planned {
 
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Amounts {
-    grams: Vec<(u32, f64)>,
+    filaments: Vec<FilamentAmount>,
     complete: bool,
 }
 
-/// The grams the plate numbered `plate` plans for each filament, from `slice_info.config`. A 3MF
+#[derive(Debug, Clone, PartialEq)]
+struct FilamentAmount {
+    id: u32,
+    grams: f64,
+    millimeters: Option<i64>,
+}
+
+/// The material planned for each filament on `plate`, from `slice_info.config`. A 3MF
 /// with one plate is that plate whatever its number; with several, only the numbered one counts.
 pub(super) fn planned(xml: &str, plate: u32) -> Option<Amounts> {
     let document = roxmltree::Document::parse(xml).ok()?;
@@ -70,25 +79,36 @@ pub(super) fn planned(xml: &str, plate: u32) -> Option<Amounts> {
         several => *several.iter().find(|node| numbered(node))?,
     };
     let mut amounts = Amounts {
-        grams: Vec::new(),
+        filaments: Vec::new(),
         complete: true,
     };
     for node in chosen
         .children()
         .filter(|node| node.has_tag_name("filament"))
     {
-        let weight = node
-            .attribute("used_g")
-            .and_then(|text| text.trim().parse::<f64>().ok());
+        let amount = |key| {
+            node.attribute(key)
+                .and_then(|text| text.trim().parse::<f64>().ok())
+        };
+        let weight = amount("used_g");
+        let meters = amount("used_m");
         if weight == Some(0.0) {
+            amounts.complete &= !meters.is_some_and(|m| m > 0.0);
             continue;
         }
         let id = node
             .attribute("id")
             .and_then(|text| text.trim().parse::<u32>().ok());
         if let Some((id, grams)) = id.zip(weight.filter(|g| *g > 0.0 && *g <= MAX_GRAMS)) {
-            amounts.complete &= id != 0 && !amounts.grams.iter().any(|&(seen, _)| seen == id);
-            amounts.grams.push((id, grams));
+            amounts.complete &= id != 0 && !amounts.filaments.iter().any(|seen| seen.id == id);
+            let millimeters = meters
+                .filter(|m| *m > 0.0 && *m <= MAX_METERS)
+                .and_then(|m| crate::numbers::truncated((m * 1_000.0).round()));
+            amounts.filaments.push(FilamentAmount {
+                id,
+                grams,
+                millimeters,
+            });
         } else {
             // Loose inventory estimates can still use the other rows. Nozzle
             // totals require the whole plan, not a silently shortened one.
@@ -113,7 +133,7 @@ pub(super) fn attach(
         return;
     };
     let positions = readings.positions.as_deref().unwrap_or_default();
-    let (feeds, complete) = feeds(print, positions, &planned.amounts.grams);
+    let (feeds, complete) = feeds(print, positions, &planned.amounts.filaments);
     if planned.job_id.is_some() {
         readings.nozzle_plan = Some(routed_plan(
             layout,
@@ -121,33 +141,50 @@ pub(super) fn attach(
             complete && planned.amounts.complete,
         ));
     }
-    readings.feeds = feeds;
+    readings.feeds = feeds.into_iter().map(|f| f.feed).collect();
 }
 
-fn routed_plan(layout: Option<Layout>, feeds: &[Feed], complete: bool) -> NozzlePlan {
+fn routed_plan(layout: Option<Layout>, feeds: &[MappedFeed], complete: bool) -> NozzlePlan {
     let Some(layout) = layout.filter(|_| complete && !feeds.is_empty()) else {
         return NozzlePlan::Unresolved;
     };
-    let Some(mut routed) = feeds
+    let mut routed: Vec<_> = feeds
         .iter()
-        .map(|feed| layout.route(feed))
-        .collect::<Option<Vec<_>>>()
-    else {
-        return NozzlePlan::Unresolved;
-    };
+        .filter_map(|feed| layout.route(&feed.feed, feed.millimeters))
+        .collect();
     routed.sort_by(|a, b| (&a.holder, a.position).cmp(&(&b.holder, b.position)));
-    NozzlePlan::Routed(routed)
+    if routed.is_empty() {
+        NozzlePlan::Unresolved
+    } else if routed.len() == feeds.len() {
+        NozzlePlan::Routed(routed)
+    } else {
+        NozzlePlan::PartiallyRouted(routed)
+    }
 }
 
-/// Each spot that feeds a planned filament, with the grams planned from it.
-fn feeds(print: &Value, positions: &[Position], planned: &[(u32, f64)]) -> (Vec<Feed>, bool) {
+struct MappedFeed {
+    feed: Feed,
+    millimeters: Option<i64>,
+}
+
+/// Each spot that feeds a planned filament, with the combined amounts planned from it.
+fn feeds(
+    print: &Value,
+    positions: &[Position],
+    planned: &[FilamentAmount],
+) -> (Vec<MappedFeed>, bool) {
     let mapping = print.get("mapping").and_then(Value::as_array);
-    let mut feeds: Vec<Feed> = Vec::new();
+    let mut feeds: Vec<MappedFeed> = Vec::new();
     let mut complete = true;
-    for &(id, grams) in planned {
+    for &FilamentAmount {
+        id,
+        grams,
+        millimeters,
+    } in planned
+    {
         let spot = match mapping {
             Some(mapping) => mapped(mapping, id, positions),
-            None => only_holder(positions, planned),
+            None => only_holder(positions, planned.len()),
         };
         let Some(spot) = spot else {
             complete = false;
@@ -161,18 +198,27 @@ fn feeds(print: &Value, positions: &[Position], planned: &[(u32, f64)]) -> (Vec<
             == 1;
         match feeds
             .iter_mut()
-            .find(|feed| feed.holder == spot.holder && feed.position == spot.position)
+            .find(|f| f.feed.holder == spot.holder && f.feed.position == spot.position)
         {
-            Some(feed) => feed.grams += grams,
-            None => feeds.push(Feed {
-                holder: spot.holder.clone(),
-                position: spot.position,
-                grams,
+            Some(f) => {
+                f.feed.grams += grams;
+                f.millimeters = f
+                    .millimeters
+                    .zip(millimeters)
+                    .and_then(|(a, b)| a.checked_add(b));
+            }
+            None => feeds.push(MappedFeed {
+                feed: Feed {
+                    holder: spot.holder.clone(),
+                    position: spot.position,
+                    grams,
+                },
+                millimeters,
             }),
         }
     }
     feeds.retain(|feed| {
-        let valid = feed.grams <= MAX_GRAMS;
+        let valid = feed.feed.grams <= MAX_GRAMS;
         complete &= valid;
         valid
     });
@@ -206,8 +252,8 @@ fn mapped<'a>(mapping: &[Value], id: u32, positions: &'a [Position]) -> Option<&
 }
 
 /// A printer with no AMS and one external holder feeds a plate of one filament from that holder.
-fn only_holder<'a>(positions: &'a [Position], planned: &[(u32, f64)]) -> Option<&'a Position> {
-    if planned.len() != 1 || positions.iter().any(|p| p.unit_id.is_some()) {
+fn only_holder(positions: &[Position], filament_count: usize) -> Option<&Position> {
+    if filament_count != 1 || positions.iter().any(|p| p.unit_id.is_some()) {
         return None;
     }
     match positions {

@@ -41,7 +41,7 @@ pub(super) fn layout(model: &Model, serial: Option<&str>, print: &Value) -> Opti
 }
 
 impl Layout {
-    pub(super) fn route(self, feed: &Feed) -> Option<NozzleFeed> {
+    pub(super) fn route(self, feed: &Feed, millimeters: Option<i64>) -> Option<NozzleFeed> {
         // positions::externals identifies these channels by the reported wire ID,
         // never the order of vir_slot. AMS routing on dual heads is not known here.
         let path = match (self, feed.holder.as_str(), feed.position) {
@@ -55,6 +55,7 @@ impl Layout {
             holder: feed.holder.clone(),
             position: feed.position,
             milligrams: NozzleFeed::quantize(feed.grams)?,
+            millimeters,
         })
     }
 }

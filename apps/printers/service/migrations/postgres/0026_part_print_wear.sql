@@ -10,10 +10,11 @@ CREATE TABLE printer_part_print_wear (
         (planned_filament_mg >= 0 AND nozzle_position IS NOT NULL AND NOT is_plate)),
     abrasive_witness JSONB,
     abrasive_check_after TIMESTAMPTZ,
-    abrasive_ms BIGINT,
+    planned_abrasive_filament_mm BIGINT,
     CHECK ((abrasive_witness IS NULL) = (abrasive_check_after IS NULL)),
-    CHECK (abrasive_witness IS NULL OR (print_ms IS NOT NULL AND planned_filament_mg IS NOT NULL)),
-    CHECK (abrasive_ms IS NULL OR (abrasive_witness IS NOT NULL AND abrasive_ms BETWEEN 0 AND print_ms)),
+    CHECK (abrasive_witness IS NULL OR (nozzle_position IS NOT NULL AND NOT is_plate)),
+    CHECK (planned_abrasive_filament_mm IS NULL OR
+        (abrasive_witness IS NOT NULL AND planned_abrasive_filament_mm >= 0)),
     PRIMARY KEY (job_id, part_id)
 );
 

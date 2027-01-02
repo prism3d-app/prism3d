@@ -63,7 +63,7 @@ async fn observation(
 async fn totals(workshop: &Workshop, id: &str, ms: Option<i64>, prints: Option<i64>) {
     assert_eq!(
         detail(workshop, id).await["wear"],
-        json!({"print_ms":ms,"prints":prints,"planned_filament_mg":null,"abrasive_ms":null}),
+        json!({"print_ms":ms,"prints":prints,"planned_filament_mg":null,"planned_abrasive_filament_mm":null}),
         "{id}",
     );
 }
@@ -190,6 +190,7 @@ fn feed(path: NozzlePath, holder: &str, milligrams: i64) -> NozzleFeed {
         holder: holder.into(),
         position: 1,
         milligrams,
+        millimeters: None,
     }
 }
 

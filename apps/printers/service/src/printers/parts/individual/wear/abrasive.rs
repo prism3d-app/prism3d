@@ -13,8 +13,9 @@ use sqlx::types::Json;
 use uuid::Uuid;
 
 use crate::database::{Pool, Transaction, query_pool, query_tx};
+use crate::printers::usage::{FactLength, NozzleLengths};
 
-use super::WEAR;
+use super::{WEAR, fits_path, stayed_fitted};
 
 const RETRY: TimeDelta = TimeDelta::minutes(1);
 const SETTLED_RECHECK: TimeDelta = TimeDelta::hours(1);
@@ -23,32 +24,46 @@ const RECENT: TimeDelta = TimeDelta::minutes(15);
 #[derive(Serialize, Deserialize)]
 struct Witness {
     source: Uuid,
-    facts: Vec<Uuid>,
+    complete: bool,
+    feeds: Vec<FactLength>,
 }
 
 pub(super) async fn enqueue(
     tx: &mut Transaction<'_>,
     job: Uuid,
-    facts: Vec<Uuid>,
+    lengths: Vec<NozzleLengths>,
 ) -> sqlx::Result<()> {
+    if lengths.is_empty() {
+        return Ok(());
+    }
     let source = Query::select()
         .column("source")
         .from("machines_usage_stream")
         .and_where(Expr::col("singleton"))
         .take();
     let source = query_tx!(tx, source, query_scalar_with, fetch_one)?;
-    let witness = serde_json::to_value(Witness { source, facts })
+    for NozzleLengths {
+        path,
+        complete,
+        feeds,
+    } in lengths
+    {
+        let witness = serde_json::to_value(Witness {
+            source,
+            complete,
+            feeds,
+        })
         .map_err(|error| sqlx::Error::Encode(Box::new(error)))?;
-    let write = Query::update()
-        .table(WEAR)
-        .value("abrasive_witness", witness)
-        .value("abrasive_check_after", tx.now())
-        .and_where(Expr::col("job_id").eq(job))
-        // There is one proven route for this job. A missing or moved nozzle
-        // never received its estimated weight, and must not be scheduled.
-        .and_where(Expr::col("planned_filament_mg").is_not_null())
-        .take();
-    query_tx!(tx, write, query_with, execute)?;
+        let write = Query::update()
+            .table(WEAR)
+            .value("abrasive_witness", witness)
+            .value("abrasive_check_after", tx.now())
+            .and_where(Expr::col("job_id").eq(job))
+            .and_where(fits_path(job, path))
+            .and_where(stayed_fitted())
+            .take();
+        query_tx!(&mut *tx, write, query_with, execute)?;
+    }
     Ok(())
 }
 
@@ -57,7 +72,6 @@ struct Check {
     job_id: Uuid,
     part_id: Uuid,
     machine: Uuid,
-    print_ms: i64,
     ended_at: DateTime<Utc>,
     abrasive_check_after: DateTime<Utc>,
     abrasive_witness: Json<Witness>,
@@ -69,7 +83,6 @@ async fn due(pool: &Pool, now: DateTime<Utc>) -> sqlx::Result<Option<Check>> {
             [
                 "job_id",
                 "part_id",
-                "print_ms",
                 "abrasive_witness",
                 "abrasive_check_after",
             ]
@@ -92,8 +105,13 @@ async fn due(pool: &Pool, now: DateTime<Utc>) -> sqlx::Result<Option<Check>> {
     query_pool!(pool, select, query_as_with, fetch_optional)
 }
 
+struct Estimate {
+    millimeters: Option<i64>,
+    awaiting_attribution: bool,
+}
+
 impl Witness {
-    fn abrasive_time(&self, print_ms: i64, rows: Vec<UsageEvidence>) -> Option<i64> {
+    fn estimate(&self, rows: Vec<UsageEvidence>) -> Estimate {
         let mut answers = HashMap::with_capacity(rows.len());
         for row in rows
             .into_iter()
@@ -103,20 +121,32 @@ impl Witness {
                 .material
                 .and_then(|material| material.answer)
                 .map(|answer| answer.abrasive);
-            if answers.insert(Uuid::from(row.key.fact), abrasive).is_some() {
-                return None;
+            answers
+                .entry(Uuid::from(row.key.fact))
+                .and_modify(|answer| *answer = None)
+                .or_insert(abrasive);
+        }
+        let mut abrasive = false;
+        let mut awaiting_attribution = false;
+        let mut total = Some(0_i64);
+        for feed in &self.feeds {
+            match answers.get(&feed.fact).copied().flatten() {
+                Some(true) => {
+                    abrasive = true;
+                    total = total.and_then(|n| n.checked_add(feed.millimeters));
+                }
+                Some(false) => {}
+                None => awaiting_attribution = true,
             }
         }
-        let mut expected = self
-            .facts
-            .iter()
-            .map(|fact| answers.get(fact).copied().flatten());
-        let first = expected.next()??;
-        // Mixed materials don't say how much time was abrasive. Unknown must
-        // not look like a negative. Only a unanimous, complete answer is usable.
-        expected
-            .all(|other| other == Some(first))
-            .then_some(if first { print_ms } else { 0 })
+        Estimate {
+            millimeters: if abrasive || (self.complete && !awaiting_attribution) {
+                total
+            } else {
+                None
+            },
+            awaiting_attribution,
+        }
     }
 }
 
@@ -128,8 +158,10 @@ async fn save(
 ) -> sqlx::Result<()> {
     let answer = observed
         .ok()
-        .map(|rows| check.abrasive_witness.0.abrasive_time(check.print_ms, rows));
-    let soon = answer.is_none() || (answer == Some(None) && now - check.ended_at < RECENT);
+        .map(|rows| check.abrasive_witness.0.estimate(rows));
+    let soon = answer
+        .as_ref()
+        .is_none_or(|estimate| estimate.awaiting_attribution && now - check.ended_at < RECENT);
     let next = now + if soon { RETRY } else { SETTLED_RECHECK };
     let mut update = Query::update();
     update
@@ -139,7 +171,7 @@ async fn save(
         .and_where(Expr::col("part_id").eq(check.part_id))
         .and_where(Expr::col("abrasive_check_after").eq(check.abrasive_check_after));
     if let Some(answer) = answer {
-        update.value("abrasive_ms", answer);
+        update.value("planned_abrasive_filament_mm", answer.millimeters);
     }
     query_pool!(pool, update, query_with, execute)?;
     Ok(())

@@ -78,25 +78,28 @@ On H2D and H2D Pro, the two external holders have explicit routes: holder 255
 feeds the fitting position `nozzle:bambu:right`, and 254 feeds
 `nozzle:bambu:left`. These exact keys opt a tracked nozzle into the corresponding
 route. A display name, the active heater, or a dual-head AMS slot does not
-identify the nozzle. Partial or changed plans do not add an estimate.
+identify the nozzle. Partial routing does not establish a nozzle's total
+weight. A changed plan cannot establish either estimate.
 
-`wear.abrasive_ms` is the sum of measured intervals for which the whole
-verified plan used one tracked nozzle and Filament classified every use
-in the same direction. A wholly abrasive plan contributes its measured time.
-A wholly non-abrasive plan contributes a known zero. Mixed or unknown
-materials, changed spools and unsplit multi-nozzle timing do not establish a
-contribution. Do not replace missing evidence with a filament label.
+`wear.planned_abrasive_filament_mm` counts known abrasive filament in
+millimeters of input filament, estimated from Bambu's `used_m` slicer data.
+It does not require or estimate elapsed time. Each feed contributes only to
+its verified nozzle, including on multi-nozzle and mixed-material jobs.
+Missing lengths, changed spools, unknown routes, and unknown materials
+contribute nothing; an incomplete result is an estimate of the known
+abrasive portion only.
+Zero requires complete evidence that the nozzle's planned feeds were
+non-abrasive (or a positive length small enough to round to zero).
 
-At a verified finish, Machines queues only eligible intervals with the exact
-usage feed and fact IDs. The optional worker uses the job-scoped Filament
+At a verified finish, Machines queues eligible lengths with the exact usage
+feed and fact IDs. The optional worker uses the job-scoped Filament
 reader outside the Machines write transaction. A successful reread replaces
 that job's contribution; a temporarily unavailable owner leaves the last
 accepted result in place. Missing answers on recent jobs retry within a
 minute. Settled and older answers are rechecked hourly so explicit attribution
 corrections can revise totals without replaying or double-counting the job.
-Missing duration or feed evidence still leaves this field unknown: currently
-the supported Bambu feed reports and verified PrusaLink duration reports do not
-provide both inputs for the same job.
+It never converts weight to length or replaces a material answer with a
+printer label or the currently fitted spool.
 
 Shared stock reads require workshop admission. Changes require the existing
 inventory grant and, for each printer a move touches, that printer's assignment

@@ -93,13 +93,6 @@ pub(in crate::printers) async fn close(
         .and_where(Expr::col("job_id").eq(job))
         .and_where(Expr::col("is_plate").eq(true))
         .take();
-    let moved = Query::select()
-        .expr(1)
-        .from("printer_individual_part_moves")
-        .and_where(Expr::col("part_id").equals((WEAR, "part_id")))
-        .and_where(Expr::col("part_revision").gt(Expr::col((WEAR, "opening_revision"))))
-        .and_where(Expr::col("catalog_change").is_null())
-        .take();
     let prints = Expr::case(
         Expr::val(finished)
             .and(Expr::col("is_plate").eq(true))
@@ -116,16 +109,24 @@ pub(in crate::printers) async fn close(
             planned_mass(job, usage.plan.filter(|_| matching_finish)),
         )
         .and_where(Expr::col("job_id").eq(job))
-        .and_where(Expr::exists(moved).not())
+        .and_where(stayed_fitted())
         .take();
     query_tx!(tx, statement, query_with, execute)?;
-    if matching_finish
-        && print_ms.is_some()
-        && let Some(facts) = usage.abrasive_facts
-    {
-        abrasive::enqueue(tx, job, facts).await?;
+    if matching_finish {
+        abrasive::enqueue(tx, job, usage.nozzle_lengths).await?;
     }
     Ok(())
+}
+
+fn stayed_fitted() -> Expr {
+    let moved = Query::select()
+        .expr(1)
+        .from("printer_individual_part_moves")
+        .and_where(Expr::col("part_id").equals((WEAR, "part_id")))
+        .and_where(Expr::col("part_revision").gt(Expr::col((WEAR, "opening_revision"))))
+        .and_where(Expr::col("catalog_change").is_null())
+        .take();
+    Expr::exists(moved).not()
 }
 
 fn planned_mass(job: Uuid, plan: Option<&NozzlePlan>) -> Expr {
@@ -133,29 +134,37 @@ fn planned_mass(job: Uuid, plan: Option<&NozzlePlan>) -> Expr {
     let Some(plan) = plan else {
         return absent();
     };
-    let nozzle = || Expr::col("nozzle_position");
-    let count = Query::select()
-        .expr(Func::count(nozzle()))
-        .from(WEAR)
-        .and_where(Expr::col("job_id").eq(job))
-        .take();
     let single = plan.milligrams(NozzlePath::Only);
     Expr::case(
-        Expr::val(single.is_some())
-            .and(nozzle().is_not_null())
-            .and(Expr::from(count).eq(1)),
+        Expr::val(single.is_some()).and(fits_path(job, NozzlePath::Only)),
         single,
     )
     .case(
-        nozzle().eq("nozzle:bambu:right"),
+        fits_path(job, NozzlePath::BambuRight),
         plan.milligrams(NozzlePath::BambuRight),
     )
     .case(
-        nozzle().eq("nozzle:bambu:left"),
+        fits_path(job, NozzlePath::BambuLeft),
         plan.milligrams(NozzlePath::BambuLeft),
     )
     .finally(absent())
     .into()
+}
+
+fn fits_path(job: Uuid, path: NozzlePath) -> Expr {
+    let nozzle = || Expr::col("nozzle_position");
+    match path {
+        NozzlePath::BambuRight => nozzle().eq("nozzle:bambu:right"),
+        NozzlePath::BambuLeft => nozzle().eq("nozzle:bambu:left"),
+        NozzlePath::Only => {
+            let count = Query::select()
+                .expr(Func::count(nozzle()))
+                .from(WEAR)
+                .and_where(Expr::col("job_id").eq(job))
+                .take();
+            nozzle().is_not_null().and(Expr::from(count).eq(1))
+        }
+    }
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -163,7 +172,7 @@ pub(super) struct Totals {
     pub print_ms: Option<i64>,
     pub prints: Option<i64>,
     pub planned_filament_mg: Option<i64>,
-    pub abrasive_ms: Option<i64>,
+    pub planned_abrasive_filament_mm: Option<i64>,
 }
 
 pub(super) async fn totals(tx: &mut Transaction<'_>, part: Uuid) -> sqlx::Result<Totals> {
@@ -181,8 +190,8 @@ pub(super) async fn totals(tx: &mut Transaction<'_>, part: Uuid) -> sqlx::Result
             "planned_filament_mg",
         )
         .expr_as(
-            Expr::from(Func::sum(Expr::col("abrasive_ms"))).cast_as("bigint"),
-            "abrasive_ms",
+            Expr::from(Func::sum(Expr::col("planned_abrasive_filament_mm"))).cast_as("bigint"),
+            "planned_abrasive_filament_mm",
         )
         .from(WEAR)
         .and_where(Expr::col("part_id").eq(part))

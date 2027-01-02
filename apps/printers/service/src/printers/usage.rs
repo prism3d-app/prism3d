@@ -7,10 +7,11 @@ mod store;
 use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use self::evidence::{Outcome, State};
-use super::status::{NozzlePlan, PrinterStatus};
+use super::status::{NozzlePath, NozzlePlan, PrinterStatus};
 use crate::database::{Pool, Transaction};
 pub use store::UsageFeed;
 
@@ -32,7 +33,19 @@ pub(super) struct Sample<'a> {
 
 pub(super) struct ClosedUsage<'a> {
     pub(super) plan: Option<&'a NozzlePlan>,
-    pub(super) abrasive_facts: Option<Vec<Uuid>>,
+    pub(super) nozzle_lengths: Vec<NozzleLengths>,
+}
+
+pub(super) struct NozzleLengths {
+    pub(super) path: NozzlePath,
+    pub(super) complete: bool,
+    pub(super) feeds: Vec<FactLength>,
+}
+
+#[derive(Deserialize, Serialize)]
+pub(super) struct FactLength {
+    pub(super) fact: Uuid,
+    pub(super) millimeters: i64,
 }
 
 /// Keeps observed evidence through a failed write while this session lives.
@@ -86,7 +99,7 @@ impl Usage {
         let state = self.pending.as_ref().map(|(_, state)| state);
         Ok(ClosedUsage {
             plan: state.and_then(|state| state.nozzle_plan.as_ref()),
-            abrasive_facts: state.and_then(State::abrasive_facts),
+            nozzle_lengths: state.map_or_else(Vec::new, State::nozzle_lengths),
         })
     }
 

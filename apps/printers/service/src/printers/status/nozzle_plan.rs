@@ -15,6 +15,7 @@ pub struct NozzleFeed {
     pub holder: String,
     pub position: i32,
     pub milligrams: i64,
+    pub millimeters: Option<i64>,
 }
 
 impl NozzleFeed {
@@ -29,10 +30,12 @@ impl NozzleFeed {
 pub enum NozzlePlan {
     Unresolved,
     Routed(Vec<NozzleFeed>),
+    /// Known feeds from a plan that also uses routes we cannot identify.
+    PartiallyRouted(Vec<NozzleFeed>),
 }
 
 impl NozzlePlan {
-    /// A changed or incomplete plan cannot establish what ran through a nozzle.
+    /// A changed plan cannot establish what ran through a nozzle.
     pub(in crate::printers) fn retain(kept: &mut Option<Self>, observed: &Self) {
         match kept {
             None => *kept = Some(observed.clone()),

@@ -286,7 +286,7 @@ restore) and a successful response with unknown or no retained evidence.
 A missing answer is not a negative. Machines does not keep its own
 classification rules. Wear accounting, timing and toolhead assignment are
 separate from this read. The [individual part wear reconciler](printer-parts.md)
-uses it only for a retained job interval with exact usage fact identities.
+joins retained nozzle-feed length estimates to exact usage fact identities.
 
 ## Projects protected input v1
 

@@ -44,8 +44,16 @@ impl WearReader for Owner {
 fn observed(path: NozzlePath, second_path: NozzlePath) -> (PrinterStatus, OccupancyStamps) {
     let mut readings = Readings::default();
     readings.details.before_printing = true;
-    readings.details.job_duration_bound = true;
-    let feeds = [feed(path, "ams:0", 8000), feed(second_path, "ams:1", 2000)];
+    let feeds = [
+        crate::printers::status::NozzleFeed {
+            millimeters: Some(1500),
+            ..feed(path, "ams:0", 8000)
+        },
+        crate::printers::status::NozzleFeed {
+            millimeters: Some(400),
+            ..feed(second_path, "ams:1", 2000)
+        },
+    ];
     let mut stamps = OccupancyStamps::new();
     let mut positions = Vec::new();
     for f in &feeds {
@@ -72,7 +80,6 @@ fn observed(path: NozzlePath, second_path: NozzlePath) -> (PrinterStatus, Occupa
         job_state: Some("printing".into()),
         job_id: Some("1".into()),
         job_name: Some("Mixed.gcode".into()),
-        print_duration: Some(0.0),
         readings: Some(readings),
         ..PrinterStatus::unavailable()
     };
@@ -81,7 +88,6 @@ fn observed(path: NozzlePath, second_path: NozzlePath) -> (PrinterStatus, Occupa
 
 async fn finish(jobs: &mut Jobs, pool: &Pool, mut report: PrinterStatus) {
     report.job_state = Some("complete".into());
-    report.print_duration = Some(25.0);
     jobs.observe(pool, &report).await.unwrap();
 }
 
@@ -109,7 +115,9 @@ async fn owner(pool: &Pool) -> (Owner, MachinesWearGrant, [UsageKey; 2]) {
     let finished: Vec<_> = page
         .changes()
         .iter()
-        .filter(|row| row.usage.outcome == UsageOutcome::Finished)
+        .filter(|row| {
+            row.usage.outcome == UsageOutcome::Finished && row.usage.occupancy_observed_at.is_some()
+        })
         .map(|row| &row.usage)
         .collect();
     let [a, b] = finished[..] else {
@@ -165,18 +173,18 @@ async fn late_evidence_and_corrections_replace_the_same_job_contribution() {
                 material(a, true),
                 material(example(Uuid::new_v4()), true),
             ]),
-            json!(null),
+            json!(1500),
         ),
         (
             4,
             Ok(vec![material(a, true), material(b, true)]),
-            json!(25_000),
+            json!(1900),
         ),
-        (65, Err(ReadError::Unavailable), json!(25_000)),
+        (65, Err(ReadError::Unavailable), json!(1900)),
         (
             67,
             Ok(vec![material(a, true), material(b, false)]),
-            json!(null),
+            json!(1500),
         ),
         (
             128,
@@ -201,19 +209,20 @@ async fn late_evidence_and_corrections_replace_the_same_job_contribution() {
             Reconciled::Idle,
             "{minutes}"
         );
-        assert_eq!(
-            super::detail(&workshop, &nozzle).await["wear"]["abrasive_ms"],
-            expected
-        );
+        assert_eq!(length(&workshop, &nozzle).await, expected);
     }
 }
 
+async fn length(workshop: &super::Workshop, nozzle: &str) -> serde_json::Value {
+    super::detail(workshop, nozzle).await["wear"]["planned_abrasive_filament_mm"].clone()
+}
+
 #[tokio::test]
-async fn never_schedule_unsplit_multi_nozzle_time_or_a_replaced_spool() {
+async fn a_two_nozzle_job_counts_each_abrasive_length_only_at_its_fitting() {
     let workshop = super::workshop().await;
     let machine = super::printer(&workshop).await;
-    super::add_fitted(&workshop, machine, "nozzle", "nozzle:bambu:right").await;
-    super::add_fitted(&workshop, machine, "nozzle", "nozzle:bambu:left").await;
+    let right = super::add_fitted(&workshop, machine, "nozzle", "nozzle:bambu:right").await;
+    let left = super::add_fitted(&workshop, machine, "nozzle", "nozzle:bambu:left").await;
     let pool = &workshop._db.pool;
     let mut jobs = Jobs::new(machine);
     let (multi, stamps) = observed(NozzlePath::BambuRight, NozzlePath::BambuLeft);
@@ -221,16 +230,75 @@ async fn never_schedule_unsplit_multi_nozzle_time_or_a_replaced_spool() {
         .await
         .unwrap();
     finish(&mut jobs, pool, multi).await;
-    let (owner, grant, _) = owner(pool).await;
+    let (owner, grant, [a, b]) = owner(pool).await;
+    *owner.answer.lock().unwrap() = Ok(vec![material(a, true), material(b, false)]);
+    let now = Utc::now() + TimeDelta::seconds(1);
+    for _ in 0..2 {
+        assert_eq!(
+            reconcile_one(pool, &owner, &grant, now).await.unwrap(),
+            Reconciled::Checked
+        );
+    }
     assert_eq!(
-        reconcile_one(pool, &owner, &grant, Utc::now())
-            .await
-            .unwrap(),
+        reconcile_one(pool, &owner, &grant, now).await.unwrap(),
         Reconciled::Idle
     );
+    assert_eq!(length(&workshop, &right).await, json!(1500));
+    assert_eq!(length(&workshop, &left).await, json!(0));
+}
 
-    let (mut changed, stamps) = observed(NozzlePath::BambuRight, NozzlePath::BambuRight);
-    changed.job_id = Some("2".into());
+#[tokio::test]
+async fn an_unrouted_feed_does_not_erase_the_other_feeds_abrasive_length() {
+    let workshop = super::workshop().await;
+    let machine = super::printer(&workshop).await;
+    let right = super::add_fitted(&workshop, machine, "nozzle", "nozzle:bambu:right").await;
+    let pool = &workshop._db.pool;
+    let mut jobs = Jobs::new(machine);
+    let (mut opening, stamps) = observed(NozzlePath::BambuRight, NozzlePath::BambuLeft);
+    let readings = opening.readings.as_mut().unwrap();
+    let Some(NozzlePlan::Routed(mut feeds)) = readings.nozzle_plan.take() else {
+        panic!("expected a routed input")
+    };
+    feeds.pop();
+    readings.nozzle_plan = Some(NozzlePlan::PartiallyRouted(feeds));
+    jobs.observe_with_occupancy(pool, &opening, &stamps)
+        .await
+        .unwrap();
+    finish(&mut jobs, pool, opening).await;
+
+    let (owner, grant, [a, b]) = owner(pool).await;
+    let now = Utc::now() + TimeDelta::seconds(1);
+    *owner.answer.lock().unwrap() = Ok(vec![material(a, false), material(b, true)]);
+    assert_eq!(
+        reconcile_one(pool, &owner, &grant, now).await.unwrap(),
+        Reconciled::Checked
+    );
+    assert_eq!(
+        length(&workshop, &right).await,
+        json!(null),
+        "partial evidence cannot prove zero"
+    );
+
+    *owner.answer.lock().unwrap() = Ok(vec![material(a, true), material(b, true)]);
+    assert_eq!(
+        reconcile_one(pool, &owner, &grant, now + TimeDelta::hours(1))
+            .await
+            .unwrap(),
+        Reconciled::Checked
+    );
+    let detail = super::detail(&workshop, &right).await;
+    assert_eq!(detail["wear"]["planned_abrasive_filament_mm"], json!(1500));
+    assert_eq!(detail["wear"]["planned_filament_mg"], json!(null));
+}
+
+#[tokio::test]
+async fn a_changed_spool_does_not_erase_length_from_a_different_stable_feed() {
+    let workshop = super::workshop().await;
+    let machine = super::printer(&workshop).await;
+    let part = super::add_fitted(&workshop, machine, "nozzle", "Only").await;
+    let pool = &workshop._db.pool;
+    let mut jobs = Jobs::new(machine);
+    let (mut changed, stamps) = observed(NozzlePath::Only, NozzlePath::Only);
     jobs.observe_with_occupancy(pool, &changed, &stamps)
         .await
         .unwrap();
@@ -244,10 +312,13 @@ async fn never_schedule_unsplit_multi_nozzle_time_or_a_replaced_spool() {
         .slot
         .loaded = false;
     finish(&mut jobs, pool, changed).await;
+    let (owner, grant, [a, b]) = owner(pool).await;
+    *owner.answer.lock().unwrap() = Ok(vec![material(a, true), material(b, true)]);
     assert_eq!(
-        reconcile_one(pool, &owner, &grant, Utc::now())
+        reconcile_one(pool, &owner, &grant, Utc::now() + TimeDelta::seconds(1))
             .await
             .unwrap(),
-        Reconciled::Idle
+        Reconciled::Checked
     );
+    assert_eq!(length(&workshop, &part).await, json!(400));
 }
