@@ -1,4 +1,5 @@
 use std::{future::Future, pin::Pin, sync::Mutex};
+use std::{sync::Arc, time::Duration};
 
 use chrono::{DateTime, TimeDelta, Utc};
 use prism3d_contracts::filament::{
@@ -321,4 +322,56 @@ async fn a_changed_spool_does_not_erase_length_from_a_different_stable_feed() {
         Reconciled::Checked
     );
     assert_eq!(length(&workshop, &part).await, json!(400));
+}
+
+#[tokio::test]
+async fn the_installed_worker_reconciles_closed_jobs_without_a_part_request() {
+    let workshop = super::workshop().await;
+    let machine = super::printer(&workshop).await;
+    let part = super::add_fitted(&workshop, machine, "nozzle", "Only").await;
+    let pool = &workshop._db.pool;
+    let mut jobs = Jobs::new(machine);
+    let (opening, stamps) = observed(NozzlePath::Only, NozzlePath::Only);
+    jobs.observe_with_occupancy(pool, &opening, &stamps)
+        .await
+        .unwrap();
+    finish(&mut jobs, pool, opening).await;
+
+    let catalog = tempfile::tempdir().unwrap();
+    let equipment = crate::Equipment::configured(catalog.path(), "off").unwrap();
+    let runtime =
+        crate::startup_tests::test_runtime(pool, workshop.identity.clone(), equipment).await;
+    tokio::time::timeout(Duration::from_secs(1), runtime.run_part_wear())
+        .await
+        .unwrap();
+    let (owner, grant, [a, b]) = owner(pool).await;
+    *owner.answer.lock().unwrap() = Ok(vec![material(a, false), material(b, true)]);
+    let runtime = runtime.with_filament_wear(Arc::new(owner), grant);
+    let worker = tokio::spawn(async move { runtime.run_part_wear().await });
+
+    // Read the store's published result before any Parts request can influence it.
+    tokio::time::timeout(Duration::from_secs(5), wait_for_length(pool, 400))
+        .await
+        .unwrap();
+    assert_eq!(length(&workshop, &part).await, json!(400));
+    pool.close().await;
+    tokio::time::timeout(Duration::from_secs(5), worker)
+        .await
+        .unwrap()
+        .unwrap();
+}
+
+async fn wait_for_length(pool: &Pool, expected: i64) {
+    let select = sea_query::Query::select()
+        .column("planned_abrasive_filament_mm")
+        .from("printer_part_print_wear")
+        .take();
+    loop {
+        let measured: Option<i64> =
+            crate::database::query_pool!(pool, select, query_scalar_with, fetch_one).unwrap();
+        if measured == Some(expected) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
 }
