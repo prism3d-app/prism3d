@@ -1,6 +1,12 @@
 # Production and Machines protected dispatch v1
 
-This is the in-process boundary for the current confirmed U1 print flow in [ADR 0009](../adr/0009-sliced-file-event.md). It does not add a route, device adapter, scheduler or running command. It does not enable a new file format, machine model, mapping mode, or manufacturing process. The [existing U1 gates](README.md#single-use-u1-start-authorization) stay in place during the split; a v1 adapter that cannot preserve them must refuse to start.
+This describes the target in-process handoff for [ADR 0009](../adr/0009-sliced-file-event.md),
+not the retired U1 workflow or a mounted route. The workflow profile's
+[Production queue](production-queue.md#shipped-behavior-and-fresh-baselines)
+has no staging, review, confirmation or start caller. The internal
+[U1 transfer checks](README.md#u1-transfer-preflight) and contract fixtures
+are evidence for specific checks, not for shipped dispatch. A v1 adapter
+that cannot preserve the required gates must refuse to start.
 
 ## Authority and exact input
 

@@ -1,3 +1,5 @@
+@import "./picker-options.css";
+
 printers-editor {
   display: block;
   color: var(--ink);
@@ -264,24 +266,23 @@ printers-editor .printers-editor-pick-list {
   z-index: 2;
   top: 100%;
   padding: var(--space-6);
+  max-height: min(44rem, 70vh);
+  overflow-y: auto;
   box-shadow: 0 8px 24px color-mix(in srgb, var(--scrim) 12%, transparent);
 }
 
-printers-editor .printers-editor-option {
-  cursor: pointer;
-  border-radius: var(--radius-md);
+printers-editor .printers-editor-pick-group {
+  padding: var(--space-8) var(--space-12) var(--space-4);
+  font: var(--type-secondary);
 }
 
-printers-editor .printers-editor-option[aria-selected="true"] {
-  background: var(--sunken);
+printers-editor .printers-editor-pick-rule {
+  margin-block: var(--space-4);
+  border-top: 1px solid var(--line);
 }
 
 printers-editor .printers-editor-list {
   list-style: none;
   padding: 0;
   margin: 0;
-}
-
-printers-editor .printers-editor-option.pe-cursor {
-  outline: 2px solid var(--accent);
 }

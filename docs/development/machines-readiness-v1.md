@@ -38,7 +38,16 @@ Shelves, cabinets, dryers, Holding, AMS placements without a selected position, 
 3. After the probe and before publishing success, recheck caller/input eligibility and the exact machine/session, saved idle/no-open-job, configuration, and bed continuity. A target/input/bed revision change is `Changed`, not a fallback to the latest selection or another compatible head. The `BedRevision` follows Machines' bed invalidation, including an intervening observed job, session replacement and accepted controls that invalidate the bed review. It does not say that the surface is installed or clear. After divergent restore, invalidate outstanding placement and readiness evidence before serving either port, even if old rows or names match.
 4. The live budget is at most **30 seconds from the start of the check, including queueing**, not from completion. A reply at the deadline is expired. A successful `LivePreflight` is valid as a diagnostic only in its original process-local window, from completed verification to that same exclusive deadline, and only for its exact `LiveContext`. Unknown owner state, expired evidence and supersession require a fresh check, not a cached positive or extension. There is no replay or unattended retry of a write.
 
-Neither readiness read checks or spends a human bed answer, verifies the staged printer copy in place of the protected workflow, proves a reservation, or clears the bed. The [camera advisory](README.md#u1-bed-clearance-after-transfer) is non-blocking and not clearance. The existing workflow separately verifies protected bytes/receipt, fresh human bed review, confirmation and current authority. [Dispatch status v1](module-contracts.md#machines-dispatch-status-v1) is a different read of durable instruction/attempt/outcome history; it cannot answer current readiness. Conversely, nothing here can claim, make an attempt marker, authorize a send, resolve an uncertain dispatch or allow a retry. #569 must establish final ordering and rechecks in the protected path itself.
+Neither readiness read checks or spends a human bed answer, verifies a staged
+printer copy, proves a reservation, or clears the bed. A
+[camera advisory](README.md#advisory-plate-checks) is non-blocking and not
+clearance. The [target protected workflow](protected-dispatch-v1.md) requires
+separate verification of protected bytes, the transfer receipt, fresh human
+bed review, confirmation and current authority. The retired U1 workflow is
+not mounted. [Dispatch status v1](module-contracts.md#machines-dispatch-status-v1)
+reads durable instruction and outcome history, not live readiness. Neither
+read can claim, make an attempt marker, authorize a send, resolve an
+uncertain dispatch or allow a retry.
 
 ## Contract tests
 

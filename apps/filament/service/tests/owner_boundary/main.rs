@@ -31,8 +31,9 @@ mod routing;
 mod source;
 mod stock;
 mod usage_rules;
+mod wear;
 
-use source::{Fixture, Subject, at};
+use source::{Fixture, Subject, at, catalog};
 
 #[tokio::test]
 async fn corrections_follow_replacement_and_stale_and_duplicate_delivery_do_not_charge_again() {
@@ -45,7 +46,11 @@ async fn corrections_follow_replacement_and_stale_and_duplicate_delivery_do_not_
     fixture.source.occupancy(subject.occupied(at(2)));
     let initial = subject.print(1, at(2), 76.0);
     fixture.source.usage(initial.clone());
-    fixture.receiver().catch_up(database).await.unwrap();
+    fixture
+        .receiver()
+        .catch_up(database, &catalog())
+        .await
+        .unwrap();
     assert_eq!(weight(database, before).await, Some(960_000));
 
     let owner = fixture.owner(None);
@@ -68,7 +73,11 @@ async fn corrections_follow_replacement_and_stale_and_duplicate_delivery_do_not_
     fixture.source.usage(correction.clone());
     fixture.source.usage(initial);
     fixture.source.usage(correction);
-    fixture.receiver().catch_up(database).await.unwrap();
+    fixture
+        .receiver()
+        .catch_up(database, &catalog())
+        .await
+        .unwrap();
     assert_eq!(weight(database, replacement).await, Some(440_000));
     let charge = charge(&owner, &caller, fixture.key(&subject)).await;
     assert_eq!(charge.spool(), replacement.into());
@@ -79,11 +88,15 @@ async fn corrections_follow_replacement_and_stale_and_duplicate_delivery_do_not_
     assert_eq!(charge.reported(), Some(Mass(60_000)));
 
     fixture.source.usage(subject.print(3, at(2), 79.0));
-    fixture.receiver().catch_up(database).await.unwrap();
+    fixture
+        .receiver()
+        .catch_up(database, &catalog())
+        .await
+        .unwrap();
     assert_eq!(weight(database, replacement).await, Some(490_000));
     fence_divergent_restore(database).await.unwrap();
     assert!(matches!(
-        fixture.receiver().catch_up(database).await,
+        fixture.receiver().catch_up(database, &catalog()).await,
         Err(CatchUpError::HistoryUnverifiable)
     ));
     assert_eq!(
@@ -101,12 +114,12 @@ async fn late_occupancy_recovers_without_a_notice_and_ambiguous_history_does_not
     known_tag(database, stock, at(1)).await;
     fixture.source.usage(subject.print(1, at(2), 76.0));
     let receiver = Arc::new(fixture.receiver());
-    receiver.catch_up(database).await.unwrap();
+    receiver.catch_up(database, &catalog()).await.unwrap();
     assert_eq!(weight(database, stock).await, Some(1_000_000));
     fixture.source.occupancy(subject.occupied(at(2)));
     fixture.source.down(true);
     assert!(matches!(
-        receiver.catch_up(database).await,
+        receiver.catch_up(database, &catalog()).await,
         Err(CatchUpError::Materials(materials::ReadError::Unavailable))
     ));
     let target = subject.target();
@@ -117,7 +130,11 @@ async fn late_occupancy_recovers_without_a_notice_and_ambiguous_history_does_not
     );
 
     fixture.source.down(false);
-    fixture.receiver().catch_up(database).await.unwrap();
+    fixture
+        .receiver()
+        .catch_up(database, &catalog())
+        .await
+        .unwrap();
     assert_eq!(weight(database, stock).await, Some(960_000));
     // Another Machines fact appears for the same position and observation time.
     // A later print cannot pick one of the two using feed or UUID order.
@@ -131,7 +148,11 @@ async fn late_occupancy_recovers_without_a_notice_and_ambiguous_history_does_not
         fact: new.fact_id,
     };
     fixture.source.usage(new);
-    fixture.receiver().catch_up(database).await.unwrap();
+    fixture
+        .receiver()
+        .catch_up(database, &catalog())
+        .await
+        .unwrap();
     let attribution = owner
         .attribution(&fixture.caller(), key)
         .await
@@ -153,11 +174,15 @@ async fn a_conflicting_page_rolls_back_all_deltas_and_divergence_preserves_the_l
     known_tag(database, stock, at(1)).await;
     fixture.source.occupancy(subject.occupied(at(2)));
     fixture.source.usage(subject.print(1, at(2), 76.0));
-    fixture.receiver().catch_up(database).await.unwrap();
+    fixture
+        .receiver()
+        .catch_up(database, &catalog())
+        .await
+        .unwrap();
     fixture.source.usage(subject.print(2, at(2), 74.0));
     fixture.source.usage(subject.print(2, at(2), 70.0));
     assert!(matches!(
-        fixture.receiver().catch_up(database).await,
+        fixture.receiver().catch_up(database, &catalog()).await,
         Err(CatchUpError::Conflict)
     ));
     assert_eq!(weight(database, stock).await, Some(960_000));
@@ -172,7 +197,7 @@ async fn a_conflicting_page_rolls_back_all_deltas_and_divergence_preserves_the_l
     assert_eq!(position, 1);
     fixture.source.rotate_usage();
     assert!(matches!(
-        fixture.receiver().catch_up(database).await,
+        fixture.receiver().catch_up(database, &catalog()).await,
         Err(CatchUpError::Usage(usage::ReadError::DifferentHistory))
     ));
     assert_eq!(weight(database, stock).await, Some(960_000));
@@ -205,7 +230,7 @@ async fn attached_slots_move_only_known_stock_and_drying_records_an_interruption
         .source
         .material(MaterialFact::AmsDrying(interval.clone()));
     let receiver = Arc::new(fixture.receiver());
-    receiver.catch_up(database).await.unwrap();
+    receiver.catch_up(database, &catalog()).await.unwrap();
     let owner = fixture.owner(Some(receiver));
     let slot = owner
         .resolve_slot(&fixture.caller(), &subject.target())
@@ -222,7 +247,11 @@ async fn attached_slots_move_only_known_stock_and_drying_records_an_interruption
             state: DryingState::UncertainAfter(at(3)),
             ..interval.clone()
         }));
-    fixture.receiver().catch_up(database).await.unwrap();
+    fixture
+        .receiver()
+        .catch_up(database, &catalog())
+        .await
+        .unwrap();
     let entry: Uuid = owner_sql!(
         database,
         sqlx::query_scalar("select id from drying_entries where ams_spot_id = $1")
@@ -291,7 +320,7 @@ async fn reopening_owner_storage_preserves_the_feed_checkpoint_and_change_waterm
     known_tag(db, stock, at(1)).await;
     fixture.source.occupancy(subject.occupied(at(2)));
     fixture.source.usage(subject.print(1, at(2), 76.0));
-    fixture.receiver().catch_up(db).await.unwrap();
+    fixture.receiver().catch_up(db, &catalog()).await.unwrap();
     let committed = ChangesReader::new(db.clone()).current().await.unwrap();
     assert_eq!(weight(db, stock).await, Some(960_000));
 
@@ -314,7 +343,7 @@ async fn reopening_owner_storage_preserves_the_feed_checkpoint_and_change_waterm
     )
     .unwrap();
     assert_eq!(checkpoint, 1);
-    fixture.receiver().catch_up(db).await.unwrap();
+    fixture.receiver().catch_up(db, &catalog()).await.unwrap();
     assert_eq!(weight(db, stock).await, Some(960_000));
 }
 

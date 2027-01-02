@@ -1,0 +1,98 @@
+---
+import { appStories } from "../product-stories.ts";
+import { apps, beta } from "../product.ts";
+import ComingSoon from "./ComingSoon.astro";
+import ProductPicker from "./ProductPicker.astro";
+import ProductScreen from "./ProductScreen.astro";
+---
+<section class="band" aria-labelledby="apps-title">
+  <h2 id="apps-title">The apps</h2>
+  <p id="settings">
+    The full Workshop brings the apps together under one sign-in. Standalone installations keep their own settings and data.
+    Choose an app to see what it does and what it needs.
+  </p>
+  <ProductPicker label="Apps">
+    <Fragment slot="choices">
+      {apps.map(({ id }) => (
+        <a href={`#${id}`}>
+          <strong>{appStories[id].name}</strong>
+          <span>{appStories[id].summary}</span>
+        </a>
+      ))}
+    </Fragment>
+    {apps.map(({ id, title, available }) => {
+      const story = appStories[id];
+      return (
+        <article id={id} data-panel class="app-tour">
+          <h3>{title} {!available && <ComingSoon />}</h3>
+          <p class="label">{story.heading}</p>
+          <p>{story.intro}</p>
+          <ol class="app-story">
+            {story.steps.map(({ screen, title, caption }, index) => (
+              <li>
+                <ProductScreen screen={screen} fullSize />
+                <h4>{index + 1}. {title}</h4>
+                <p>{caption}</p>
+              </li>
+            ))}
+          </ol>
+          <div class="app-notes">
+            <div>
+              <h4 class="label">Packaging</h4>
+              <p>{story.packaging}</p>
+              {!beta && available === false && (id === "prism3d" || id === "filament") && (
+                <p>Public installation guides are coming with the beta.</p>
+              )}
+            </div>
+            <div>
+              <h4 class="label">Good to know</h4>
+              <ul>{story.notes.map((note) => <li>{note}</li>)}</ul>
+              {id === "prism3d" && <p id="production">Shared print queue <ComingSoon /> · No shared scheduling or printer dispatch.</p>}
+            </div>
+          </div>
+          <p class="app-version-note">Screens show the current Workshop. Some features are newer than the published alpha.</p>
+        </article>
+      );
+    })}
+  </ProductPicker>
+</section>
+
+<style>
+  .app-tour > * + * { margin-top: 0.875rem; }
+
+  .app-story,
+  .app-notes {
+    display: grid;
+    gap: 1.25rem;
+  }
+
+  .app-story {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    padding: 0;
+    list-style: none;
+  }
+
+  .app-story :global(.screen) { aspect-ratio: 345 / 250; }
+
+  .app-story h4 {
+    font: var(--type-body-strong);
+    margin: 0.5rem 0 0.25rem;
+  }
+
+  .app-notes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+  .app-notes ul {
+    margin: 0;
+    padding-inline-start: 1.125rem;
+    color: var(--muted);
+  }
+
+  .app-notes p,
+  .app-notes ul { margin-top: 0.375rem; }
+
+  .app-version-note { font: var(--type-secondary); }
+
+  @media (width < 54rem) {
+    .app-story, .app-notes { grid-template-columns: minmax(0, 1fr); }
+  }
+</style>

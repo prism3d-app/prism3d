@@ -1,25 +1,20 @@
 # Development
 
-[`prism3d-app/prism3d`](https://github.com/prism3d-app/prism3d) `main` is the source. See [Contributing](../../CONTRIBUTING.md#open-a-pull-request) for submitting a change and [CI and tooling](ci.md#today) for required checks. GitHub Actions runs the PR matrix and measures and publishes coverage on `main`. CodeRabbit and Repowise report separately. CodeQL scans `main`, not pull requests. `main` rejects a direct push, a force-push, and deletion. A second approving review is not required.
+Start from [`prism3d-app/prism3d` `main`](https://github.com/prism3d-app/prism3d).
+[Check the issue's blockers](#check-whether-a-story-is-ready) before starting.
 
-The workspace includes `crates/prism3d`, `apps/filament/service`, `crates/filament`, `apps/projects/service`, `crates/ai` for [AI providers and invoice reading](#ai-provider), `crates/identity` for the shared sign-in implementation, and `host/service` for the bundle's host wiring. Integration tests share disposable Postgres and a test filament catalog through `crates/test-support`. The filament and project services keep their own migrations and history tables ([ADR 0015](../adr/0015-filament-service-process.md)). `host/web` assembles the releases; each app owns its Lit screens and elements ([ADR 0008](../adr/0008-frontend-composition.md)). A printer-protocol crate waits for its own issue. See the [coding guides](typescript.md), [test rules](testing.md), [CI checks](ci.md) and [repository layout](code-structure.md#repository-layout).
+| If you need to… | Start here |
+| --- | --- |
+| Set up, run, or test an app | [Local shortcuts](ci.md#local-shortcuts), [which suite proves it](testing.md#which-suite-proves-it) |
+| Find an owner or put code in the right place | [Repository layout](code-structure.md#repository-layout), [database owners](module-boundary-inventory.md), [module contracts](module-contracts.md) |
+| Work on a screen or editor | [Design mandates](../design/README.md), [web screens](code-structure.md#web-screens), [shared 3D viewport](shared-viewport.md), [Slicer editor](3mf-round-trip.md#opening-a-model-in-slicer) |
+| Change a shared boundary | [ADRs](../adr/README.md), [ecosystem review](https://github.com/prism3d-app/prism3d-architecture/blob/main/CONTRIBUTING.md#architecture-review) |
+| Submit a pull request | [Rust](rust.md) and [TypeScript](typescript.md) guides, [local preflight](ci.md#local-preflight), [open a pull request](../../CONTRIBUTING.md#open-a-pull-request) |
 
-For [local checks](ci.md#local-shortcuts), run `just` to list commands. Try `just setup` and then
-`just web printers` or `just check printers`. The shortcuts are optional: `bun install --frozen-lockfile`
-and `bun run check` still check the whole web workspace, and `bun run fix` applies the safe fixes.
-`python3 -m tools.ci.ratchet source` checks file sizes and the other [ratcheted rules](ci.md#ratchet).
-
-The same list has commands that [start the apps from a checkout](ci.md#local-shortcuts): `just up` for the
-workshop, `just filament-up`, `just projects-up` and `just printers-up` for one app, `just dev` for the Vite
-servers and `just site` for prism3d.app.
-
-The [shared 3D viewport](shared-viewport.md) describes the draw contract and where the editors
-place it. [Slicer part transforms](slicer-part-transforms.md) defines the plate-local placement math.
-[Slicer Lay on Face](slicer-lay-flat.md) describes seating a hull face or one triangle on the plate.
-[Slicer Auto Orient](slicer-auto-orient.md) turns a part about X, Y, and Z without an estimate.
-[Slicer Arrange](slicer-arrange.md) packs unlocked parts on the reference build plate.
-
-The [bundled extension contract](browser-extensions.md) covers approval, package pins and offline verification.
+For release-specific behavior, start with [workshop permissions](#workshop-permissions),
+the [Production queue](production-queue.md), or [About and release checks](#about-build-metadata).
+The [bundled extension contract](browser-extensions.md) covers approval, pins and offline verification.
+The [individual printer parts store](printer-parts.md) keeps fitted positions, move history and stock permissions.
 
 ## Check whether a story is ready
 
@@ -38,15 +33,18 @@ grant permission to start a blocked story.
 
 ## Workshop permissions
 
-Every installation requires sign-in from first start. The [workshop permission contract](workshop-permissions.md) covers the two roles (`admin` and `user`), per-resource checks and independent integration grants. [Trusted addresses](workshop-connectivity.md), [new browser sessions and recovery](workshop-sessions.md) and [optional hosted sign-in](hosted-sign-in.md) describe further work in [#1414](https://github.com/prism3d-app/prism3d/issues/1414), not deployment instructions.
+The [permission guide](workshop-permissions.md) covers private admission, People,
+the two roles (`admin` and `user`), per-resource checks and independent integration grants.
+See the [local session and pairing guide](workshop-sessions.md) for browser access
+and recovery, and [trusted addresses](workshop-connectivity.md) for the required origin.
+[Hosted approval](hosted-sign-in.md) is separate and optional, not a requirement for pairing.
 
 ## Direct printing: Moonraker transfer
 
-The released [Production queue](production-queue.md) is read-only. There is no
-shipped transfer, bed review or start workflow and no legacy dispatch schema to
-enable one. The Machines-internal Moonraker transfer and [U1 preflight](#u1-transfer-preflight)
-remain exercised with loopback devices. Upload verification is not authority to
-start or proof that a physical print took place.
+The [Production queue](production-queue.md) in the workflow profile is read-only. The old
+transfer, bed review and start workflow is retired; the fresh schema cannot
+enable it. Internal Machines staging and [U1 preflight](#u1-transfer-preflight)
+remain exercised with loopback fixtures, not a released transfer route.
 
 The Projects compatibility socket still uses `/run/project-staging`. It trusts
 the workshop to assert the session profile. Never mount it in a proxy, expose it
@@ -56,8 +54,9 @@ over TCP or put it in a user-accessible storage root. Standalone Workspace leave
 ### U1 bed clearance after transfer
 
 The retired workflow's review is not a current feature. The [protected
-dispatch contract](protected-dispatch-v1.md) describes the intended boundary.
-A camera advisory or a printer card's plate-clear flag does not approve a start.
+dispatch reference](protected-dispatch-v1.md) describes the target boundary.
+A [camera advisory](#advisory-plate-checks) or a printer card's plate-clear flag
+does not approve a start.
 
 ### Single-use U1 start authorization
 
@@ -144,25 +143,24 @@ with the [disposable database runner](ci.md#disposable-postgresql-for-rust-tests
 
 ## Production Queue
 
-Prism3D owns [plate requests](https://github.com/prism3d-app/prism3d/issues/366). One submission groups one or more selected plates. Each request asks for successful **copies of that plate**; a plate containing six objects requested four times needs four accepted jobs, not 24. A production job reserves one copy on one printer. It is neither a second machine history record nor a [dispatch instruction](../adr/0009-sliced-file-event.md#dispatch-requires-confirmation).
-
-`GET /api/production/queue` is read-only and requires a current User or Admin session. Read up to 50 requests in submission order, then pass the last `position` as `?after=`. Group by `submission_id`. Refresh from the beginning to see changes to earlier requests. Rows include completed work. They expose operational counts and printer IDs, not submitter identities, file identifiers, requirements, downloads or rejection notes.
-
-- `remaining` is `requested - completed`. It includes `claimed`, `unclaimed` (copies not yet attempted) and `needs_replacement`. A claim is a reservation, not evidence that printing started. `claimed_printers` can contain more than one printer. New requests are unassigned at normal priority.
-- `failed`, `cancelled` and `rejected` count past outcomes, including jobs already replaced. A replacement names one unsuccessful predecessor on the same request. It cannot be claimed twice. Rejecting a previously accepted plate requires a reason and removes its credit; it never changes the printer's record.
-- `access_hold` means the submitter is missing, suspended or no longer has the recorded grant version. Reconciliation can still finish. A false value is not proof of current file rights, machine compatibility or safety.
-
-There is no submission route, scheduler or automatic correlation with observed
-jobs. The [inactive queue](production-queue.md) uses its own database (SQLite
-by default, PostgreSQL by opt-in) and does not authorize machine commands.
-Test the admitted read with
-`cargo test --locked -p prism3d --test production_queue` against disposable Postgres.
+See the [bundled queue reference](production-queue.md) for the optional read-only
+route, separate database and release wiring. The queue displays plate requests
+and reservations; it does not accept submissions, schedule a job or correlate
+one with Machines' physical print history.
 
 ## About build metadata
 
-The shared sidebar reads public metadata baked into the web assets. Set `VITE_PRISM3D_VERSION` and/or `VITE_PRISM3D_BUILD` in the environment for `bun run build` (or supply them as Docker `--build-arg` values) when the installed version or build identifier is known. Leave them unset for builds without that metadata.
+The sidebar's **About** reads public metadata baked into the web assets.
+`VITE_PRISM3D_VERSION` and `VITE_PRISM3D_BUILD` describe the installed build when
+known. A published build sets `VITE_PRISM3D_PUBLISHED=true`; its Release notes
+link uses `VITE_PRISM3D_RELEASE_TAG` when set and the releases list otherwise.
+Leave unknown metadata unset and never put secrets in build arguments.
 
-Once publishing through GitHub Releases, set `VITE_PRISM3D_PUBLISHED=true` for published builds. Set `VITE_PRISM3D_RELEASE_TAG` to the matching GitHub tag when known; otherwise Release notes points to the releases list. Untagged development builds should not set the published flag. The app does not look up releases at runtime, and the build arguments must not contain secrets.
+About does not fetch release history or update its installed-version line.
+[Manual release checks](ci.md#product-release-consumers) are a separate
+Settings → General action: a local Admin opts in and explicitly requests a
+server-side check on a published Workshop or standalone Filament build.
+There is no background check or installation; Supervisor manages its own updates.
 
 ## Projects service
 
@@ -713,11 +711,27 @@ Camera work runs outside the database transaction. For JPEGs the relay waits for
 
 Automatic checks are off by default, even for a calibrated printer. The Admin plate-check response includes `trigger` (`review` for Snapmaker U1, `preparation` for Bambu, otherwise `null`) and `pre_print_enabled`. POST `{"action":"automatic","enabled":true,"revision":"<current revision>"}` to the same endpoint after saving an area and reference. The last reference removal or a reset of the camera calibration also disables automation.
 
-The [U1 review](#u1-bed-clearance-after-transfer) receives only the outcome. For Bambu, the printer session snapshots consent at job opening. The first accepted preparation step at layer zero consumes that opportunity. A later layer, a pause, an outage or a restored job cannot trigger a catch-up check. A worker uses the same bounded capture and comparison as a manual check without holding up the control inbox. Only the transient `preparation_result` appears on the Admin printer list and event stream: `checking`, `match`, `change`, `lighting`, `proportions`, `alignment` or `unavailable`. It is discarded when preparation ends, the calibration or binding changes, or the session registry restarts. Neither path stores a check image, creates a history entry for the comparison or sends a machine command.
+The U1 `review` value is retained for the internal probe; the package does not
+call it from a Production bed review. Admins can still request a manual U1
+comparison when configured. For Bambu, the printer session snapshots consent
+at job opening. The first accepted preparation step at layer zero consumes
+that opportunity. A later layer, a pause, an outage or a restored job cannot
+trigger a catch-up check. A worker uses the same bounded capture and comparison
+as a manual check without holding up the control inbox. Only the transient
+`preparation_result` appears on the Admin printer list and event stream:
+`checking`, `match`, `change`, `lighting`, `proportions`, `alignment` or
+`unavailable`. It is discarded when preparation ends, the calibration or binding
+changes, or the session registry restarts. The check does not store an image,
+create a comparison history entry or send a machine command.
 
 ### Plate-check notifications
 
-The Admin must save the separate **Possible plate obstruction** event in [Printer job alerts](#printer-job-alerts). It migrates off, does not change the comparison or its display, and never sends from a preview or the U1 Production review. Only `change` can enqueue. `match`, lighting, proportions, alignment, missing or invalid frames, and inconclusive comparisons never enqueue.
+The Admin must save the separate **Possible plate obstruction** event in
+[Printer job alerts](#printer-job-alerts). It migrates off and does not change
+the comparison or its display. Only `change` from a manual check or the Bambu
+preparation path can enqueue. A preview, an internal U1 review probe, `match`,
+lighting, proportions, alignment, missing or invalid frames, and inconclusive
+comparisons never enqueue.
 
 A manual check needs the established Admin grant, shared configured still source and current calibration. An active manual check also needs the same identified job and live observation through delivery; a manual check without an active job must remain in the same observed bed context. Bambu delivery requires the same identified, live layer-zero preparation job, opening-time automatic-check consent, and acceptance by the existing advisory publication fence. Camera, calibration, binding and job changes can stale either check. Dispatch rechecks the manual caller or Bambu preparation scope and the exact saved alert policy before claiming; it never waits for a provider under those fences.
 
@@ -833,25 +847,19 @@ On a successful U1 poll with heater readings, the session checks two optional LA
 - [Moonraker system info](https://github.com/Snapmaker/u1-moonraker/blob/5c6acec791005d9d845537ae736d7e688fb51224/moonraker/components/machine.py#L1032-L1109): read `product_info` for the U1 only. `details.firmware_version` is optional. Match nozzle diameters by T1–T4 label, preferring live extruder reports, then the product array, then Klipper configuration. These are reported sizes, not physical verification for dispatch. Migration `0053_snapmaker_hardware.sql` keeps a separate private digest of a recognized product serial. It is neither a credential nor sufficient evidence to authorize or link an account.
 - [Client manager](https://github.com/Snapmaker/u1-moonraker/blob/5c6acec791005d9d845537ae736d7e688fb51224/moonraker/components/client_manager.py#L319-L324): the read-only WebSocket method `server.client_manager.info` supplies `details.configured_mode` (`cloud` or `lan`). Discard account and pairing fields. Never log raw replies or the printer API key. Use a trusted local network or HTTPS.
 
-**Cloud access deferred under [#462](https://github.com/prism3d-app/prism3d/issues/462).** [Snapmaker’s OAuth metadata](https://api.snapmaker.com/.well-known/openid-configuration) advertises authorization code, PKCE and refresh, but no public client registration or printer scopes. The [published API description](https://api.snapmaker.com/v3/api-docs) lists only health. Before adding a personal connection, verify supported registration, delegated printer access, discovery, stable identity, renewal, revocation and polling limits. Do not reuse an official client’s session or collect Snapmaker login or pairing codes. Print preflight and confirmed local starts depend on [#31](https://github.com/prism3d-app/prism3d/issues/31), not on cloud access.
+**Cloud access is deferred under [#462](https://github.com/prism3d-app/prism3d/issues/462).**
+The local monitoring path does not sign in to Snapmaker, stage a file or start a print.
 
 ### U1 transfer preflight
 
-For a printer saved as `snapmaker-u1`, [Moonraker staging](#direct-printing-moonraker-transfer) checks one **single-tool** desktop plate. This is a transfer check, not confirmation or permission to run G-code.
-
-1. In Snapmaker Orca or OrcaSlicer, select the Snapmaker U1, a uniform nozzle profile and a single tool, slice the plate and export **loose G-code**, not the design project. Keep the [Orca configuration block](https://github.com/Snapmaker/OrcaSlicer/blob/4e2cec3ab81a332c18b27d05e69ddbc63438189a/src/libslic3r/GCode.cpp#L3641-L3658). A filename or generator comment is not a machine profile.
-2. `production::u1::Slice::inspect` reads one explicit `T0`–`T3`, a deposition move, `printer_model = Snapmaker U1`, one or four equal nozzle diameters (0.2, 0.4, 0.6 or 0.8 mm) and the corresponding `filament_type` entry (PLA, PETG, ABS, ASA or TPU). Tool indices are zero-based: `T2` uses the third entry and appears as **T3** in the workshop. These are untrusted claims. The worker re-inspects the exact original and requires a matching reviewed nozzle in microns and one material. Re-slice ambiguous or mixed-tool exports.
-3. A fresh U1 product report must identify the machine and report a firmware version. The idle probe also reads the [live extruder map and filament feeds](https://github.com/Snapmaker/u1-klipper/blob/ec74215dee209a47fcde0f5db42894fd1d4f2532/klippy/extras/print_task_config.py#L25-L41) and nozzle diameter. The logical tool must map directly to the same physical index. A missing or different nozzle, an unloaded or mismatched feed, or an unknown mapping blocks the upload. Check that head on the printer and retry; no remapping, loading or heating commands are sent.
-
-4. Inspect the original's explicit travel, extrusion and heater commands, not slicer estimates or bounding-box comments. The worker requests fresh `toolhead.axis_minimum`, `toolhead.axis_maximum` and `configfile.settings` in the idle probe. Missing or inconsistent limits block staging. A retry repeats both inspection and the live checks.
-
-**Surface.** Require one `curr_bed_type` in the configuration block. The supported [Snapmaker Orca U1 values](https://github.com/Snapmaker/OrcaSlicer/blob/4e2cec3ab81a332c18b27d05e69ddbc63438189a/src/libslic3r/PrintConfig.cpp#L897-L903) are `Textured PEI Plate`, `High Temp Plate` (shown as **Smooth PEI Plate**) and `Graphic Effect Plate`. Missing, duplicate, default and unsupported settings require a new export. This includes older files without that setting. The requested surface is not evidence of the installed surface; that requires [operator inspection](#u1-bed-clearance-after-transfer).
-
-**Volume.** Keep all explicit `G0`/`G1` endpoints inside both the live travel limits and the [Orca U1 profile](https://github.com/OrcaSlicer/OrcaSlicer/blob/fdafbc2e665aa0f83d5c2bd2e895c1853c92686e/resources/profiles/Snapmaker/machine/Snapmaker%20U1%20%280.4%20nozzle%29.json) footprint (X 0.5–270.5, Y 1–271 mm), with Z 0–270 mm. The [firmware's extra travel](https://github.com/Snapmaker/u1-klipper/blob/ec74215dee209a47fcde0f5db42894fd1d4f2532/lava/printer.cfg#L151-L205) is not printable bed space. Use explicit positioning modes and space-separated millimetre moves. Relative moves require a known origin for each affected axis. Establish XYZ before extrusion. Use `M83` or `M82` with `G92 E…` to establish absolute extrusion. Disable arc fitting and custom coordinate changes; re-slice instead of editing the export.
-
-**Heat.** Use explicit `M104`/`M109` nozzle and `M140`/`M190` bed targets. Zero turns a heater off; a deliberately unheated bed still needs an explicit zero. The worker checks positive targets, including earlier peaks and the profile's 140 °C preheats, against each heater's configured range and [U1 ratings](https://www.snapmaker.com/en/snapmaker-u1/specs) (300 °C nozzle, 100 °C bed). Every extrusion also requires a nozzle target at or above that head's `min_extrude_temp`. A target is not a measured temperature or evidence the heater has reached it.
-
-This is a conservative transfer filter. It does not simulate firmware macros, observe the physical bed, prove material safety, or authorize a start. Unsupported commands and ambiguous inputs require a new export. `cargo test -p prism3d --lib --test production --test moonraker u1` uses synthetic exports and loopback fixtures, not a physical U1.
+The internal [U1 transfer filter](../../apps/printers/service/src/printers/u1.rs)
+checks loose single-tool G-code against reported hardware and limits.
+The [Production fixtures](../../crates/prism3d/tests/production/u1.rs) use
+synthetic exports and loopback devices. This is not a shipped workflow or
+evidence of clearance, physical printing, or authorization to start.
+Slicer's [U1 reference geometry](../../apps/slicer/web/src/physical-target/sources.md#editor-reference-snapmaker-u1)
+and [optional native Orca verification](slicer-jobs.md#release-responsibilities)
+are separate from printer monitoring and transfer.
 
 ## Workshop screen
 
@@ -953,7 +961,41 @@ The service runs inventory, change streams, scoped client operations, Spoolman a
 
 Filament details come from the [Open Filament Database](https://openfilamentdatabase.org) (MIT). The image build downloads it and runs `scripts/filaments.ts`, which keeps only what the details show and writes `filaments.json` with the dataset's license to `/usr/share/prism3d/`. `PRISM3D_FILAMENTS` points the service at another copy. Without one, which is usual in development, the details show only what the printer reports. To try it locally, run `bun scripts/filaments.ts /tmp/filaments`, then `export PRISM3D_FILAMENTS=/tmp/filaments/filaments.json` before starting the service.
 
-The filament catalog is built apart from Prism3D, in [prism3d-app/prism3d-filament-catalog](https://github.com/prism3d-app/prism3d-filament-catalog), which merges the Open Filament Database, OpenPrintTag and makers' own data by the rules documented there ([ADR 0016](../adr/0016-merged-filament-catalog.md)), and publishes the result to `ghcr.io/prism3d-app/filament-catalog` ([ADR 0018](../adr/0018-published-filament-catalog.md)). The image build's `catalog` stage pulls that OCI artifact with [oras](https://oras.land), at the tag and digest pinned on the `FROM` line of `docker/filament-catalog.Dockerfile`, a file that is never built. Catalogs are numbered 1, 2, 3…; the ones named for their date, such as `2026.12.12.4`, came before them, and Dependabot ignores those. The `catalog` stage reads its reference from there, and Dependabot proposes a newer catalog by moving it, so a new catalog reaches Prism3D only through a pull request, and one whose schema Prism3D does not read fails that pull request's `check-catalog` instead of every build. The build argument `FILAMENT_CATALOG_REFERENCE` names another reference for one build, such as `ghcr.io/prism3d-app/filament-catalog:21` (`docker compose build filament` passes the variable of the same name through). `docker/fetch-catalog.sh` fetches the manifest by its digest when the reference has one, refuses a tag that is not the version the catalog's manifest names, and refuses any artifact type but `application/vnd.burdick-dev.filament-catalog.v10`, checks `catalog.sqlite.gz` and `manifest.json` against the registry's digests and `catalog.sqlite.gz` against the sha256 in `manifest.json`, and writes `catalog.sqlite.gz` and `manifest.json` to `/usr/share/filament/catalog/` together (into a new folder that then takes the old one's place, so the two never come from different versions), with the catalog's license and every source's credit in `/usr/share/filament/licenses/filament-catalog.txt`. The version the image carries is in `manifest.json`, and the catalog page shows it. The build then runs `filament-service check-catalog` on what it bundled, so an image never carries a catalog the service would refuse. At startup, and in `check-catalog`, the filament service refuses `catalog.sqlite.gz` unless its sha256 is the one `manifest.json` lists, unpacks it into an in-memory SQLite database, and checks it: the schema (below); that every source a row names, as an origin, a result's, an erratum's, a link's or an alias's source or in a `sources` map, is in the `sources` table and known to Prism3D; that every JSON column parses as its readers expect (`diameters` numbers, `hexes`, `families` and `traits` text, `families` only the filter's nine, `sources` objects of ids); that no alias is another color's own id or names a color the catalog lacks; and that every erratum, a value the catalog holds back from a maker's sheet, is of a kind Prism3D knows (`failed_check`, `doubted` or `excluded_by_rule` for a value, `sheet_held_back`, `not_fetched` or `not_read` for a whole sheet); that every data sheet result has a value, a range or a bound, and says its test pieces were `printed`, `moulded` or `annealed` or says nothing; and that every filament type a filament, a type's value or the type a value was taken for names is in `types`, every type value is for a setting or property Prism3D knows (`nozzle`, `bed`, `chamber`, `print_speed`, `drying_temp`, `drying_hours`, `density`, `glass_transition`, `melting_temperature` or `enclosure`), its source is the catalog's hand-written `table` or the `catalog`'s own filaments, and an enclosure's `level` is `required`, `recommended` or `not_needed`. It then closes the database to writes and answers every catalog question from it with SQL; it fetches nothing while it runs. A question it cannot answer is a 500 through `Failure`, logged; a search of more than 12 words or 200 characters is refused with 422, never cut short. A color id is looked up in `color_aliases` first, then in `colors`. Every value carries the source it came from, in a `sources` map beside it, and every answer carries the credit built from the catalog's `sources` table. The service reads exactly the schema in `crates/filament/src/catalog/schema.sql`, a copy of the published one, and refuses any other: to take a new catalog schema, replace that file with `sqlite3 catalog.sqlite .schema` and update the test catalog's rows in `crates/test-support/catalog.sql`, which the tests load into that schema.
+The [Filament catalog repository](https://github.com/prism3d-app/prism3d-filament-catalog)
+merges the Open Filament Database, OpenPrintTag and makers' own data ([ADR
+0016](../adr/0016-merged-filament-catalog.md)) and publishes a versioned OCI
+artifact to `ghcr.io/prism3d-app/filament-catalog` ([ADR
+0018](../adr/0018-published-filament-catalog.md)).
+
+The image build fetches the tag and digest on the `FROM` line of
+`docker/filament-catalog.Dockerfile` with [ORAS](https://oras.land). The pin
+file is not a build target. Dependabot proposes pin updates; update the
+accepted type and exact SQLite schema in the same PR when the format changes.
+For a one-off build, `FILAMENT_CATALOG_REFERENCE` overrides the pin
+(`docker compose build filament` passes the variable through).
+
+`docker/fetch-catalog.sh` accepts only `application/vnd.prism3d.filament-catalog.v11`.
+It checks the tag against the catalog manifest, the layer digests against
+the OCI manifest, and the SQLite archive's digest against `manifest.json`.
+It installs the archive and manifest together under `/usr/share/filament/catalog/`
+and writes source credits and licenses to
+`/usr/share/filament/licenses/filament-catalog.txt`. The catalog page shows
+the version from `manifest.json`. The v11 archive includes `color_abrasiveness`;
+adopting it does not turn on nozzle wear tracking.
+
+The image build runs `filament-service check-catalog` on the bundled artifact.
+That command and service startup use the same loader: check the archive digest,
+unpack it into in-memory SQLite, and validate the exact schema, source references,
+JSON shapes, aliases, errata, measurements, swatches, and filament types. The
+reader checks the schema in `crates/filament/src/catalog/schema.sql` against the
+published one. To adopt a new schema, take it from `sqlite3 catalog.sqlite .schema`
+and update the fixture in `crates/test-support/catalog.sql` if the rows need to change.
+
+The loaded catalog is read-only and makes no network requests at runtime.
+Queries resolve a color ID through `color_aliases` before `colors`. Answers
+credit the catalog's sources. A query the service cannot answer is logged
+and returns 500 through `Failure`; a search over 12 words or 200 characters
+returns 422 instead of being truncated.
 
 The API answers four calls:
 - `GET /api/filament/catalog` gives the counts, the material and brand filters, and the credit.

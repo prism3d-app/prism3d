@@ -69,7 +69,7 @@ function savedProject(project: Project, cover: Cover) {
           ${summaryCredit(project)}
           <p class="projects-library-facts">${facts.map((fact, index) => html`${index ? " · " : nothing}<span>${fact}</span>`)}</p>
           ${description ? html`<p class="projects-library-excerpt">${description}</p>` : nothing}
-          <span class="link-chip projects-library-entry-action">${open}</span>
+          <span class="link projects-library-entry-action">${open}</span>
         </div>`,
       { page: cover.page, label: project.title, className: "projects-library-entry" },
     )}

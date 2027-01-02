@@ -1,3 +1,4 @@
+import { foreignSettings } from "../import/foreign";
 import { retainedMetadata } from "./editable-audit";
 import { isNote } from "./notice-kind";
 import type { Model } from "./read-model";
@@ -32,6 +33,15 @@ function creditOf(model: Model) {
   return line || undefined;
 }
 
+function projectSettings(model: Model) {
+  if (model.format !== "3mf") return {};
+  const { project } = model;
+  if (project.editable) return { document: restoredDocument(project.editable) };
+  const foreign = foreignSettings(project);
+  const application = label(project.application);
+  return { ...(application && { application }), ...(foreign && { foreign }) };
+}
+
 export function summary(model: Model): Opened {
   const { format, warnings } = model;
   const plates =
@@ -46,7 +56,6 @@ export function summary(model: Model): Opened {
       : [{ number: 1, name: null, items: format === "stl" ? 1 : model.bodies.length, outside: 0 }];
   // STEP emits warnings before notes. Other readers only report warnings.
   const notes = warnings.filter(isNote).length;
-  const saved = model.format === "3mf" && model.project.editable;
   const credit = creditOf(model);
   return {
     status: "ready",
@@ -55,6 +64,6 @@ export function summary(model: Model): Opened {
     warnings: warnings.length - notes,
     notes,
     ...(credit && { credit }),
-    ...(saved && { document: restoredDocument(saved) }),
+    ...projectSettings(model),
   };
 }

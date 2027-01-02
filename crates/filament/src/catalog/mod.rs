@@ -4,6 +4,7 @@
 //! from it with SQL. Prism3D never writes to it. Each value names the source it came from
 //! (ADR 0016).
 
+mod abrasiveness;
 mod checks;
 mod choices;
 pub mod color;
@@ -28,6 +29,9 @@ use rusqlite::Connection;
 use serde::Deserialize;
 use serde::Serialize;
 
+pub use abrasiveness::Abrasiveness;
+pub use abrasiveness::AbrasivenessBasis;
+pub use abrasiveness::ColorAbrasiveness;
 pub use choices::ColorChoice;
 pub use color::Family;
 pub use entry::ColorEntry;

@@ -24,7 +24,7 @@ const scripts = {
   manifest: /(<script type="application\/json" id="prism3d-release">)([^<]*)(<\/script>)/,
 };
 
-function rewrite<T>(html: string, script: keyof typeof scripts, change: (value: T) => T) {
+export function rewrite<T>(html: string, script: keyof typeof scripts, change: (value: T) => T) {
   const pattern = scripts[script];
   if (!pattern.test(html)) throw new Error(`The release document has no ${script} script`);
   return html.replace(pattern, (_, open, json, close) => open + JSON.stringify(change(JSON.parse(json))) + close);

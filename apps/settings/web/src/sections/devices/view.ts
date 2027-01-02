@@ -77,7 +77,7 @@ function home(view: View) {
     ${card(
       "Linked readings",
       html`${contributions(view)}
-      ${automation ? html`<a class="link-chip" href=${settingsHref(settings.ingressPath, automation)}>Automations</a>` : nothing}`,
+      ${automation ? html`<a class="link" href=${settingsHref(settings.ingressPath, automation)}>Automations</a>` : nothing}`,
     )}`;
 }
 

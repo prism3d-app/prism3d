@@ -21,6 +21,9 @@ export type EditorHost = {
   close(notice?: string): void;
 };
 
+/** The model a new printer starts on, where its connection offers it; else the first listed. */
+const startingModels = ["snapmaker-u1", "prusa-core-one", "bambu-x1c"];
+
 export class LocalEditor {
   private readonly typePicker: Picker;
   private readonly modelPicker: Picker;
@@ -154,14 +157,15 @@ export class LocalEditor {
       id: `${this.host.id}-model`,
       label: "Model",
       name: "model",
-      value: this.model,
+      value: this.model ?? models.find(({ id }) => startingModels.includes(id))?.id,
       disabled: this.busy,
       hint: "Sets the drawing on the card. Toolheads and temperatures are read from the printer.",
-      items: models.map(({ id, name, description, drawing }) => ({
+      items: models.map(({ id, name, title, brand, description, drawing }) => ({
         id,
-        title: name,
+        title: title ?? name,
         detail: description,
-        art: machine(drawing, 40),
+        group: brand ?? undefined,
+        art: machine({ id, drawing }, 40),
       })),
       choose: (id) => {
         this.model = id;

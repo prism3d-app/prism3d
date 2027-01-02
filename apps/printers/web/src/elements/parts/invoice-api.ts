@@ -1,6 +1,6 @@
 import type { BrowserRuntime, Mutation, Resource, Session, WriteEffects } from "@prism3d/shared/runtime";
 import * as z from "zod/mini";
-import { detailsKey, inventoryKey, owner, type ReadAnswer, readParts } from "../../fleet-data/parts";
+import { detailsKey, inventoryKey, owner, type ReadAnswer, readParts, suppliesPath } from "../../fleet-data/parts";
 import { createdSchema } from "../../fleet-data/parts-wire";
 import {
   type InvoiceReview,
@@ -15,7 +15,7 @@ import {
 } from "./invoice-wire";
 
 const ordersKey = ["parts-orders"] as const;
-const invoicesPath = "parts/invoices";
+const invoicesPath = `${suppliesPath}/invoices`;
 const ordersPath = `${invoicesPath}/orders`;
 
 /** An invoice visit must not send or apply a request under a different session. */

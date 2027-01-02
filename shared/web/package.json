@@ -11,6 +11,7 @@
     "./cad/result": "./src/cad/result.ts",
     "./elements": "./src/element-loader.ts",
     "./extensions": "./src/extensions/store.ts",
+    "./hardware-catalog": "./src/hardware-catalog/catalog.ts",
     "./library": "./src/library.ts",
     "./runtime": "./src/runtime/index.ts",
     "./stl": "./src/model/stl.ts",

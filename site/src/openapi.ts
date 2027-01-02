@@ -125,7 +125,7 @@ export function readOperations(api: string, source: string) {
       return {
         ...op,
         api,
-        label: `${contract.info.title} · ${op.tags[0]}`,
+        apiTitle: contract.info.title,
         method,
         path: contract.servers[0].url + path,
         href: `/developers/api/${api}/${id}/`,

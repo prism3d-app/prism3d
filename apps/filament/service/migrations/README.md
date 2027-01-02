@@ -68,6 +68,11 @@ and `place_channels` in a logical restore. Keep retired assignments with their
 evidence. A binary that knows only versions 1–5 cannot reopen this database;
 see the [rollback boundary](../../../../deploy/alpha/deployment.md#upgrade-and-restore).
 
+Version 7 adds optional retained material evidence to `spool_prints` on
+[PostgreSQL](postgres/0007_print_material.sql) and [SQLite](sqlite/0007_print_material.sql).
+Older usage records stay unknown; the migration does not infer their material
+from current stock or the currently installed catalog.
+
 Back up inventory independently of the Host. Keep pending samples, detector
 state and drying history together when backing up or restoring the Filament
 database. Never delete migration history to force a downgrade.

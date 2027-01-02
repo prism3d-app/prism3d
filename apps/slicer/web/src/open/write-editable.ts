@@ -4,7 +4,6 @@ import { IDENTITY } from "../../../../../shared/web/src/viewport/geometry";
 import { EDITABLE_METADATA_BYTES, EDITABLE_PLATES, type SavedPlate } from "../import/editable-manifest";
 import { readPlates } from "../import/plates";
 import { projectParts, type Warning } from "../import/settings";
-import { composePlacement } from "../placement/affine";
 import { PRUSA_PAINT, paintVersions, type WriteLoss } from "./editable-audit";
 import { credit, EditableOrigins } from "./editable-origins";
 import { EditablePackage, type Leaf } from "./editable-package";
@@ -98,10 +97,11 @@ function leaves(part: Occurrence): readonly Leaf[] {
   if (part.kind === "mesh") return [{ mesh: part.mesh, at: part.correction ?? IDENTITY }];
   const origin = part.origin;
   if (!origin) return [];
-  return part.item.parts.map(({ mesh, matrix, name }) => {
-    const at = plateTransform(matrix, origin);
-    return { mesh, name, at: part.correction ? composePlacement(part.correction, at) : at };
-  });
+  return part.item.parts.map(({ mesh, matrix, name }) => ({
+    mesh,
+    name,
+    at: plateTransform(matrix, origin, part.correction),
+  }));
 }
 
 function style(sources: Iterable<PartSource>, loss: ReturnType<typeof lossReport>) {
@@ -172,7 +172,7 @@ function placements(
     const entry = write.add(named(part), part.printable, geometry);
     const key = partKey(part.ref);
     placed.push({ ...entry, locked: locked.delete(key), source: origin });
-    targets.set(key, { item: entry.item, printable: part.printable, leaves: geometry.length });
+    targets.set(key, { kind: part.kind, item: entry.item, printable: part.printable, leaves: geometry.length });
   }
   if (locked.size) loss.source("")("", `Unresolved part lock on ${plate.id}`);
   const plan = savePlan(plate.plan, targets, budget);
@@ -216,9 +216,10 @@ async function buildEditable(
   const plates = projected.map((plate) => placements(plate, sources, write, author, loss, budget));
   const unsupported = loss.review();
   if (unsupported?.canSave === false) return unsupported;
-  const { nextPlate, nextCopy, physicalTarget } = document;
+  const { nextPlate, nextCopy, physicalTarget, globalProcess } = document;
+  const settings = { ...(physicalTarget && { physicalTarget }), ...(globalProcess && { globalProcess }) };
   const file = await write.finish(
-    { version: 1, nextPlate, nextCopy, plates, origins: author.entries, ...(physicalTarget && { physicalTarget }) },
+    { version: 1, nextPlate, nextCopy, plates, origins: author.entries, ...settings },
     originalProfile(primary),
   );
   return verifySaved(file, primary.name, review?.losses);

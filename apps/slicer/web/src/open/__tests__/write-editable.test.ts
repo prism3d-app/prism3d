@@ -254,6 +254,28 @@ test("saving a plain mesh doesn't make the reopened file unsliceable", async () 
   });
 });
 
+test("the editable archive restores Global process values by exact selection without creating a plate plan", async () => {
+  const { send, editor } = await side(stl(), "Bracket.stl");
+  const globalProcess = {
+    '["fixture","build",1]': { walls: 3, support: false, pattern: "grid" },
+    '["fixture","build",2]': { walls: 0 },
+    '["fixture","retired",1]': { walls: 4 },
+  };
+  const document = { ...editor.snapshot(), globalProcess };
+  const written = await send({ type: "write-editable", id: 1, document, revisions: [] });
+  if (written.type !== "write-editable" || written.result.status !== "ready") throw new Error(JSON.stringify(written));
+  const file = written.result.file;
+  expect(await readPlates(file)).toMatchObject({
+    status: "ready",
+    isSlicerProject: false,
+    editable: { globalProcess, plates: [{ plan: null }] },
+  });
+  expect(await send({ type: "open", name: "Saved.3mf", file })).toMatchObject({
+    type: "opened",
+    result: { status: "ready", document: { globalProcess, plates: [{ plan: null }] } },
+  });
+});
+
 test("the editable archive round-trips a manual target without manufacturing a native profile", async () => {
   const target = { modelId: "catalog:retired-model", surfaceId: null, nozzleId: "nozzle:retired" };
   const model = new OpenModel("Bracket.stl", stl(), () => new ModelPort());
@@ -357,6 +379,16 @@ test("only an explicit, fully bound and supported manifest can change imported p
     expect(await check({ ...registry, plates })).toEqual({ status: "damaged", at: EDITABLE_PATH });
   }
   expect(await check({ ...registry, version: 2, plates: [one] })).toMatchObject({ status: "damaged" });
+  for (const globalProcess of [
+    { '["engine", "build",1]': { walls: 3 } },
+    { '["engine","build",1]': {} },
+    { '["engine","build",1]': { walls: [3] } },
+  ]) {
+    expect(await check({ ...registry, plates: [one], globalProcess })).toEqual({
+      status: "damaged",
+      at: EDITABLE_PATH,
+    });
+  }
   for (const physicalTarget of [
     null,
     { modelId: "", surfaceId: null, nozzleId: null },

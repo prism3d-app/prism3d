@@ -87,11 +87,6 @@ export function resetServerSlice() {
 export const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
 export const button = (name: string) => screen.getByRole("button", { name });
 export const slice = () => button("Slice");
-export function showSettings() {
-  const toggle = screen.queryByRole("button", { name: "Show settings" });
-  if (toggle) fireEvent.click(toggle);
-}
-
 const twoPlates: Ready["plates"] = [
   { number: 1, name: "Housing", items: 0, outside: 0 },
   { number: 2, name: "Lid", items: 0, outside: 0 },
@@ -211,6 +206,8 @@ export async function open(
     fireEvent.change(screen.getByLabelText("Device file"), { target: { files: [source] } });
     await settle();
   }
+  fireEvent.click(button("Plates & parts"));
+  await page.updateComplete;
   expect(screen.getByRole("region", { name: "Plates and parts" })).toBeInstanceOf(HTMLElement);
   return {
     http,

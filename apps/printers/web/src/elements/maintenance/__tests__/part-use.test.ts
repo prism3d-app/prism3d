@@ -12,13 +12,14 @@ test("details saves a zero-stock selection and history uses the recorded name an
     deducted: false,
   };
   const { screen } = mount((url, init) => {
-    if (url === "/api/printers/parts") {
+    if (url === "/api/printers/supplies") {
       return Response.json({
         items: [
           {
             id: receipt.part_id,
             revision: 1,
             name: receipt.name,
+            category: null,
             unit: receipt.unit,
             on_hand: 0,
             part_number: null,
@@ -30,6 +31,7 @@ test("details saves a zero-stock selection and history uses the recorded name an
           },
         ],
         models: [],
+        categories: [],
       });
     }
     if (url.endsWith("/complete") && init.method === "POST") {

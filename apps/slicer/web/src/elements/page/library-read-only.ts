@@ -19,7 +19,7 @@ export function libraryReadOnly(runtime: BrowserRuntime, model: OpenModel | unde
       : "Read only · Slicer couldn’t check the Library edit lock.";
   return html`<div class="slicer-page-library-read-only" role="status">
     <span>${detail}</span>
-    ${download ? html`<a class="link-chip" href=${download} download>Download revision</a>` : nothing}
+    ${download ? html`<a class="link" href=${download} download>Download revision</a>` : nothing}
     <button type="button" data-action="secondary" @click=${() => void editor.confirm()}>
       ${editor.state === "preview" ? "Start editing" : "Try editing"}</button>
   </div>`;

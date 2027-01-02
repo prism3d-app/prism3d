@@ -12,6 +12,7 @@ slicer-page[data-fill] {
 
 slicer-page .slicer-page-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-12);
   padding: var(--space-12) var(--space-24);
@@ -28,8 +29,19 @@ slicer-page .slicer-page-bar {
 slicer-page .slicer-page-identity {
   display: grid;
   flex: 1;
-  min-width: 0;
+  min-width: 7rem;
   gap: var(--space-2);
+}
+
+slicer-page .slicer-page-identity-line,
+slicer-page .slicer-page-current-plate {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+slicer-page .slicer-page-current-plate {
+  max-width: 30%;
 }
 
 slicer-page .slicer-page-name {
@@ -141,6 +153,7 @@ slicer-page .slicer-page-parts {
 
 slicer-page .slicer-page-part {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-6);
   padding-block: var(--space-4);

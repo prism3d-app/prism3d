@@ -1,4 +1,5 @@
 //! Shared workshop stock. Nothing here depends on a connected printer or store.
+mod individual;
 mod input;
 mod invoice;
 mod store;
@@ -15,26 +16,29 @@ use uuid::Uuid;
 use crate::app::AppState;
 use crate::database::Transaction;
 use crate::error::{ApiError, ApiResult, internal, unread_body};
-use crate::permissions::{Access, Action, GrantHold};
+use crate::permissions::{Access, Action, GrantHold, SessionCaller};
 
 use self::input::{Adjustment, NewItem, Revision};
+pub(super) use individual::has_fitted;
 pub(super) use store::maintenance::{PartUse, record_use, restore_use};
 
-const LIST: &str = "/api/printers/parts";
-const ITEM: &str = "/api/printers/parts/{id}";
-const STOCK: &str = "/api/printers/parts/{id}/stock";
+const LIST: &str = "/api/printers/supplies";
+const ITEM: &str = "/api/printers/supplies/{id}";
+const STOCK: &str = "/api/printers/supplies/{id}/stock";
 
 pub(super) fn routes() -> Router<AppState> {
     Router::new()
         .route(LIST, get(list).post(add))
         .route(ITEM, get(detail).put(edit))
         .route(STOCK, post(adjust))
+        .merge(individual::routes())
         .layer(DefaultBodyLimit::max(16 * 1024))
         .merge(invoice::routes())
 }
 
 pub(super) fn user_route(method: &Method, route: &str) -> bool {
     invoice::user_route(method, route)
+        || individual::user_route(method, route)
         || matches!(
             (method, route),
             (&Method::GET | &Method::HEAD | &Method::POST, LIST)
@@ -52,9 +56,16 @@ struct Model {
 }
 
 #[derive(Serialize)]
+struct CategoryChoice {
+    id: input::Category,
+    name: &'static str,
+}
+
+#[derive(Serialize)]
 struct Inventory {
     items: Vec<store::Item>,
     models: Vec<Model>,
+    categories: [CategoryChoice; input::Category::CHOICES.len()],
 }
 
 async fn list(
@@ -64,8 +75,7 @@ async fn list(
 ) -> ApiResult<PrivateJson<Inventory>> {
     let items = store::list(&state.pool)
         .await
-        .map_err(internal("list printer parts"))?;
-    super::access::confirm(&state, &headers, &actor).await?;
+        .map_err(internal("list printer supplies"))?;
     let models = super::models::MODELS
         .iter()
         .filter(|model| input::exact_model(model.id))
@@ -74,7 +84,18 @@ async fn list(
             name: model.name,
         })
         .collect();
-    Ok(private(Inventory { items, models }))
+    let categories = input::Category::CHOICES.map(|(id, name)| CategoryChoice { id, name });
+    private_read(
+        &state,
+        &headers,
+        &actor,
+        Ok(Inventory {
+            items,
+            models,
+            categories,
+        }),
+    )
+    .await
 }
 
 async fn detail(
@@ -83,30 +104,48 @@ async fn detail(
     Path(id): Path<Uuid>,
     headers: HeaderMap,
 ) -> ApiResult<PrivateJson<store::Detail>> {
-    let detail = store::detail(&state.pool, id).await?;
-    super::access::confirm(&state, &headers, &actor).await?;
-    Ok(private(detail))
+    private_read(
+        &state,
+        &headers,
+        &actor,
+        store::detail(&state.pool, id).await,
+    )
+    .await
 }
 
 fn private<T>(data: T) -> PrivateJson<T> {
     ([(header::CACHE_CONTROL, "private, no-store")], Json(data))
 }
 
+async fn private_read<T>(
+    state: &AppState,
+    headers: &HeaderMap,
+    actor: &Access,
+    data: ApiResult<T>,
+) -> ApiResult<PrivateJson<T>> {
+    super::access::confirm(state, headers, actor).await?;
+    data.map(private)
+}
+
 #[derive(Serialize)]
-struct Created {
-    id: Uuid,
+struct Created<Id> {
+    id: Id,
+}
+
+async fn created<Id>(tx: Transaction<'_>, id: Id) -> ApiResult<(StatusCode, Json<Created<Id>>)> {
+    commit(tx).await?;
+    Ok((StatusCode::CREATED, Json(Created { id })))
 }
 
 async fn add(
     State(state): State<AppState>,
     headers: HeaderMap,
     body: Result<Json<NewItem>, JsonRejection>,
-) -> ApiResult<(StatusCode, Json<Created>)> {
+) -> ApiResult<(StatusCode, Json<Created<Uuid>>)> {
     let fields = body.map_err(unread_body)?.0.validate()?;
     let (mut tx, actor, _grant) = write(&state, &headers).await?;
     let id = store::add(&mut tx, actor, fields).await?;
-    commit(tx).await?;
-    Ok((StatusCode::CREATED, Json(Created { id })))
+    created(tx, id).await
 }
 
 async fn edit(
@@ -137,10 +176,19 @@ async fn write(
     state: &AppState,
     headers: &HeaderMap,
 ) -> ApiResult<(Transaction<'static>, Uuid, GrantHold)> {
-    let (access, grant) = state
-        .current_session(headers)
-        .await?
-        .hold(Action::MaintainInventory)
+    let session = state.current_session(headers).await?;
+    let (tx, access, grant) = write_actions(state, &session, &[Action::MaintainInventory]).await?;
+    Ok((tx, access.profile().into(), grant))
+}
+
+async fn write_actions(
+    state: &AppState,
+    session: &SessionCaller,
+    actions: &[Action],
+) -> ApiResult<(Transaction<'static>, Access, GrantHold)> {
+    let (access, grant) = session
+        .authority
+        .hold(&session.caller, actions)
         .await
         .map_err(internal("authorize printer inventory change"))?
         .ok_or(ApiError::Status(StatusCode::FORBIDDEN))?;
@@ -149,7 +197,7 @@ async fn write(
         .begin_read_committed()
         .await
         .map_err(internal("begin printer inventory change"))?;
-    Ok((tx, access.profile().into(), grant))
+    Ok((tx, access, grant))
 }
 
 async fn commit(tx: Transaction<'_>) -> ApiResult<StatusCode> {

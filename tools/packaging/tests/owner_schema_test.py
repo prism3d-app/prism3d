@@ -67,7 +67,7 @@ class Schema(unittest.TestCase):
         for history in (first, first + f"2|f|{'b' * 96}\n"):
             self.assertEqual(check_history("slicer", history), [Problem(Rule.HISTORY, "slicer")])
 
-    def test_machines_requires_all_migrations_through_maintenance_part_use(self) -> None:
+    def test_machines_requires_all_migrations_through_part_catalog_history(self) -> None:
         checksum = "a" * 96
         old = "".join(f"{version}|t|{checksum}\n" for version in range(1, 10))
         jobs = old + f"10|t|{checksum}\n"
@@ -90,21 +90,30 @@ class Schema(unittest.TestCase):
         self.assertEqual(check_history("machines", inventory), [Problem(Rule.HISTORY, "machines")])
         orders = inventory + f"20|t|{checksum}\n"
         self.assertEqual(check_history("machines", orders), [Problem(Rule.HISTORY, "machines")])
-        self.assertEqual(check_history("machines", orders + f"21|t|{checksum}\n"), [])
+        part_use = orders + f"21|t|{checksum}\n"
+        self.assertEqual(check_history("machines", part_use), [Problem(Rule.HISTORY, "machines")])
+        individual = part_use + f"22|t|{checksum}\n"
+        self.assertEqual(check_history("machines", individual), [Problem(Rule.HISTORY, "machines")])
+        supplies = individual + f"23|t|{checksum}\n"
+        for history in (supplies, supplies + f"24|f|{checksum}\n"):
+            self.assertEqual(check_history("machines", history), [Problem(Rule.HISTORY, "machines")])
+        self.assertEqual(check_history("machines", supplies + f"24|t|{checksum}\n"), [])
 
     def test_machines_requires_the_history_power_and_job_alert_tables(self) -> None:
         for table in (
             "printer_history_bindings",
             "printer_hours_jobs",
             "printer_hours_snapshots",
+            "printer_individual_part_moves",
+            "printer_individual_parts",
             "printer_maintenance",
             "printer_maintenance_recommendations",
             "printer_maintenance_tasks",
-            "printer_part_movements",
-            "printer_part_order_lines",
-            "printer_part_orders",
-            "printer_parts",
             "printer_power_assignments",
+            "printer_supplies",
+            "printer_supply_movements",
+            "printer_supply_order_lines",
+            "printer_supply_orders",
             "job_alert_policy",
             "job_alert_outbox",
             "power_alert_policy",
@@ -152,7 +161,7 @@ class Schema(unittest.TestCase):
         checksum = "a" * 96
         baseline = f"1|t|{checksum}\n"
         applied = f"2|t|{checksum}\n"
-        for owner, latest in (("filament", 6), ("projects", 10)):
+        for owner, latest in (("filament", 7), ("projects", 10)):
             history = baseline + applied
             for version in range(3, latest + 1):
                 self.assertEqual(check_history(owner, history), [Problem(Rule.HISTORY, owner)])

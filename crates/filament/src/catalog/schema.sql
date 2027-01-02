@@ -1,11 +1,12 @@
 -- The tables and indexes of catalog.sqlite as prism3d-app/prism3d-filament-catalog publishes it, as
--- application/vnd.burdick-dev.filament-catalog.v10 (ADR 0018), copied from one written at its
--- commit 8a92e0e (catalog 21). The filament service refuses a catalog whose
+-- application/vnd.prism3d.filament-catalog.v11 (ADR 0018), copied from catalog 2027.1.1.
+-- The filament service refuses a catalog whose
 -- schema differs in any way, and the image build checks the catalog it bundles. To take a new
 -- schema, replace this file with `sqlite3 catalog.sqlite .schema` and update
 -- crates/test-support/catalog.sql to match.
 CREATE TABLE brands(id text primary key, name text not null, origin text, missing_since text);
 CREATE TABLE checks(source text primary key, checked_at text not null);
+CREATE TABLE color_abrasiveness( color_id text primary key, abrasive integer not null check(abrasive in (0, 1)), basis text not null check(basis in ('maker', 'database', 'rule')), source text, rule text, url text, quote text, check((basis = 'rule') = (rule is not null)), check((basis = 'rule') = (source is null)));
 CREATE TABLE color_aliases( alias text not null, color_id text not null, source text not null, missing_since text, primary key(alias));
 CREATE TABLE color_names( color_id text not null, locale text not null, name text not null, provenance text not null, url text, primary key(color_id, locale));
 CREATE TABLE color_swatches( color_id text not null, hex text not null, primary key(color_id));

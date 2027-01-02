@@ -47,7 +47,7 @@ export function currentInputs(view: View, channel: Channel) {
   return html`
     <h3>Automation inputs now · ${phases[channel.phase]}</h3>
     ${channel.rules.map((rule, index) => inputStatus(view.labels, channel.series, `${view.prefix}-input-${index}`, rule))}
-    ${link ? html`<div><a class="link-chip" href=${link}>Automations</a></div>` : nothing}`;
+    ${link ? html`<div><a class="link link-row" href=${link}>Automations</a></div>` : nothing}`;
 }
 
 export function affectedInputs(view: View, channel: Channel, rules: readonly RuleImpact[], phase: Phase) {

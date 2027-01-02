@@ -61,7 +61,7 @@ export class ProjectNotes {
   }
 
   trigger() {
-    return html`<button id=${this.opener} type="button" class="link-chip" @click=${this.open}>Notes</button>`;
+    return html`<button id=${this.opener} type="button" class="link" @click=${this.open}>Notes</button>`;
   }
 
   private open = () => {

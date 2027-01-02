@@ -126,6 +126,7 @@ impl AppState {
             let mut workers = tokio::task::JoinSet::new();
             workers.spawn(catch_up(
                 self.pool.clone(),
+                self.catalog.clone(),
                 machines.clone(),
                 Subscription::materials(wakes),
             ));
@@ -135,7 +136,12 @@ impl AppState {
     }
 }
 
-async fn catch_up(pool: Pool, machines: Arc<Machines>, mut subscription: Subscription) {
+async fn catch_up(
+    pool: Pool,
+    catalog: Arc<filament::catalog::Catalog>,
+    machines: Arc<Machines>,
+    mut subscription: Subscription,
+) {
     loop {
         let wake = tokio::select! {
             () = pool.closed() => return,
@@ -144,7 +150,7 @@ async fn catch_up(pool: Pool, machines: Arc<Machines>, mut subscription: Subscri
         if wake == Wake::Disconnected {
             tracing::warn!("Machines material notices stopped; continuing periodic recovery");
         }
-        if let Err(error) = machines.catch_up(&pool).await {
+        if let Err(error) = machines.catch_up(&pool, &catalog).await {
             tracing::warn!(?wake, %error, "Filament could not catch up to the Machines material history");
         }
     }

@@ -90,7 +90,7 @@ use tower_http::set_header::SetResponseHeaderLayer;
 pub use place_climate::Sources;
 
 pub use bundled::ProxyIngress;
-pub use catalog::{CatalogRefused, check as check_catalog};
+pub use catalog::{CatalogRefused, check as check_catalog, load as load_catalog};
 pub use changes::Changes;
 pub use database::{Engine, Pool as Database, Transaction as DatabaseTransaction};
 pub use failure::Failure;

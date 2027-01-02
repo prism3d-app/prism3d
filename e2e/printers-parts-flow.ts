@@ -1,16 +1,22 @@
 import { expect, type Page } from "@playwright/test";
 
 const inventory = "/printers/parts";
+export const suppliesApi = "/api/printers/supplies";
+
+export async function openSupplies(page: Page) {
+  await page.goto(inventory);
+  await page.getByRole("button", { name: "Supplies", exact: true }).click();
+}
 
 export async function addSpare(page: Page, name: string) {
-  await page.goto(inventory);
+  await openSupplies(page);
   await page.getByRole("button", { name: "Add item" }).click();
   await page.getByLabel("Name", { exact: true }).fill(name);
   await page.getByLabel("On hand", { exact: true }).fill("2");
   await page.getByLabel("Shelf or bin (optional)", { exact: true }).fill("Bin C");
   await page.getByLabel("Reorder at (optional)", { exact: true }).fill("1");
   const saved = page.waitForResponse(
-    (response) => new URL(response.url()).pathname === `/api${inventory}` && response.request().method() === "POST",
+    (response) => new URL(response.url()).pathname === suppliesApi && response.request().method() === "POST",
   );
   await page.getByRole("button", { name: "Add item" }).click();
   const response = await saved;
@@ -22,13 +28,13 @@ export async function addSpare(page: Page, name: string) {
 }
 
 export async function openSpare(page: Page, name: string) {
-  await page.goto(inventory);
+  await openSupplies(page);
   await spareRow(page, name).click();
   await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
 }
 
 export async function partCounts(page: Page, id: string) {
-  const stock = await page.request.get(`/api${inventory}/${id}`);
+  const stock = await page.request.get(`${suppliesApi}/${id}`);
   expect(stock.status()).toBe(200);
   return (await stock.json()).item;
 }

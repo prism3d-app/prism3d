@@ -23,7 +23,7 @@ function optionalField(form: FormData, name: string) {
   return fieldValue(form, name) || null;
 }
 
-function modelCompatibility(form: FormData): Details["compatibility"] | undefined {
+export function modelCompatibility(form: FormData): Details["compatibility"] | undefined {
   const mode = form.get("fits");
   if (mode === "universal") return { kind: "universal" };
   if (mode === "unknown") return { kind: "unknown" };
@@ -58,6 +58,7 @@ export function readDetails(form: FormData): DetailsInput {
     status: "ready",
     draft: {
       name,
+      category: optionalField(form, "category"),
       unit: optionalField(form, "unit"),
       part_number: optionalField(form, "part_number"),
       location: optionalField(form, "location"),

@@ -26,10 +26,10 @@ use crate::permissions::Access;
 use super::store::orders::{self, Confirmed, OpenOrder};
 use super::{Created, PrivateJson, private};
 
-const REVIEW: &str = "/api/printers/parts/invoices/review";
-const CONFIRM: &str = "/api/printers/parts/invoices/confirm";
-const ORDERS: &str = "/api/printers/parts/invoices/orders";
-const RECEIVE: &str = "/api/printers/parts/invoices/orders/{id}/receive";
+const REVIEW: &str = "/api/printers/supplies/invoices/review";
+const CONFIRM: &str = "/api/printers/supplies/invoices/confirm";
+const ORDERS: &str = "/api/printers/supplies/invoices/orders";
+const RECEIVE: &str = "/api/printers/supplies/invoices/orders/{id}/receive";
 const RECEIPT_BODY_LIMIT: usize = 16 * 1024;
 
 type FileDigest = sha2::digest::Output<Sha256>;

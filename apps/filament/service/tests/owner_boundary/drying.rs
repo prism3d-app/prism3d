@@ -282,7 +282,11 @@ async fn an_open_ams_interval_without_a_historical_occupant_is_visible_only_by_p
     fixture
         .source
         .material(MaterialFact::AmsDrying(interval.clone()));
-    fixture.receiver().catch_up(db).await.unwrap();
+    fixture
+        .receiver()
+        .catch_up(db, &super::catalog())
+        .await
+        .unwrap();
     let (id, place): (Uuid, Uuid) = owner_sql!(
         db,
         sqlx::query_as("select id, place_id from drying_entries where ams_spot_id = $1")

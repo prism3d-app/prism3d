@@ -234,6 +234,6 @@ export function companion(editor: Editor, list: readonly Recipient[], manage: st
       ${list.some(selectable) ? "Select a destination to receive alerts." : "No enabled destinations are available."}</p>
     ${destinationChoices({ ...editor, choose: (destinations) => editor.edit(selectDestinations(draft, destinations)) }, list)}
     ${photoChoices(editor, list, recipientNames(list))}
-    ${manage ? html`<div><a class="link-chip" href=${manage}>Manage destinations</a></div>` : nothing}
+    ${manage ? html`<div><a class="link link-row" href=${manage}>Manage destinations</a></div>` : nothing}
   </section>`;
 }

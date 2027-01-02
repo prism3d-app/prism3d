@@ -21,6 +21,7 @@ test("plate and part overflow share an anchored hover menu without moving keyboa
   await userSession(page);
   await page.goto("/workspace/slicer");
   await page.getByLabel("Device file").setInputFiles(file("Clip.stl", 0));
+  await page.getByRole("button", { name: "Plates & parts" }).click();
   const plate = page.getByRole("button", { name: "Plate 01 actions", exact: true });
   const part = page.getByRole("button", { name: "Actions for Clip.stl" });
   const selection = page.getByRole("button", { name: "Select Clip.stl" });
@@ -71,6 +72,7 @@ test.describe("touch overflow menus", () => {
     await userSession(page);
     await page.goto("/workspace/slicer");
     await page.getByLabel("Device file").setInputFiles(file("Clip.stl", 0));
+    await page.getByRole("button", { name: "Plates & parts" }).tap();
     const trigger = page.getByRole("button", { name: "Actions for Clip.stl" });
     const menu = page.getByRole("menu", { name: "Actions for Clip.stl" });
     await trigger.tap();
@@ -87,6 +89,7 @@ test("keyboard lock and unlock apply to the selection behind the anchored part m
   await page.goto("/workspace/slicer");
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   await page.getByLabel("Device file").setInputFiles(file("Clip.stl", 0));
+  await button("Plates & parts").press("Enter");
   const actions = button("Actions for Clip.stl");
   const menu = page.getByRole("menu", { name: "Actions for Clip.stl" });
   const lock = menu.getByRole("menuitem", { name: "Lock", exact: true });
@@ -149,6 +152,7 @@ test("add, move, remove and undo affect the chosen occurrences on the real edito
   const first = "Bracket.stl";
   const second = "Spacer.stl";
   await page.getByLabel("Device file").setInputFiles(file(first, 0));
+  await button("Plates & parts").press("Enter");
   await expect(parts("01").getByText(first, { exact: true })).toBeVisible();
   await button("Add plate").press("Enter");
   await button("Add part").press("Enter");
@@ -232,6 +236,7 @@ test("adding from Library reads only the chosen revision and cancels without cha
   });
   await page.goto("/workspace/slicer?projects=stand-in");
   await page.getByLabel("Device file").setInputFiles(file("Bracket.stl", 0));
+  await page.getByRole("button", { name: "Plates & parts" }).click();
   const selectPart = async () => {
     await page.getByRole("button", { name: "Add part" }).press("Enter");
     await page.getByRole("dialog", { name: "Add part" }).getByRole("button", { name: "From Library" }).press("Enter");
@@ -262,6 +267,7 @@ test("copy a selected group by keyboard and commit exactly the preview in one un
   const first = "Bracket.stl";
   const second = "Spacer.stl";
   await page.getByLabel("Device file").setInputFiles(file(first, 0));
+  await button("Plates & parts").press("Enter");
   await button("Add part").press("Enter");
   await page.getByRole("dialog", { name: "Add part" }).getByLabel("Part file").setInputFiles(file(second, 25));
   await expect(button(`Select ${second}`)).toBeEnabled();
@@ -325,6 +331,7 @@ test("copy a part from an unselected row, flag a possible overlap, and copy it a
   const first = "Bracket.stl";
   const neighbour = "Neighbour.stl";
   await page.getByLabel("Device file").setInputFiles(file(first, 0));
+  await button("Plates & parts").press("Enter");
   await button("Add part").press("Enter");
   await page.getByRole("dialog", { name: "Add part" }).getByLabel("Part file").setInputFiles(file(neighbour, 13));
   await expect(button(`Select ${neighbour}`)).toBeEnabled();
@@ -369,6 +376,7 @@ for (const layout of [
     const target = button("Plate 02");
     const targetActions = button("Plate 02 actions");
     await page.getByLabel("Device file").setInputFiles(file(bracket, 0));
+    await button("Plates & parts").press("Enter");
     await partActions.press("Enter");
     await page.getByRole("menuitem", { name: "Lock", exact: true }).press("Enter");
     await expect(button(`Select ${bracket}`)).toHaveAccessibleDescription("Locked");

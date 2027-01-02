@@ -384,6 +384,91 @@ test("desktop Help sits between About and Settings and expanding the rail restor
   await expect(settings).toHaveAttribute("aria-current", "page");
 });
 
+async function expectOutlineBolt(scope: Locator) {
+  const bolt = scope.getByRole("link", { name: "Automations", exact: true }).locator("svg path");
+  const gear = scope.getByRole("link", { name: "Settings", exact: true }).locator("svg path");
+  await expect(bolt).toHaveCSS("fill", "none");
+  await expect(bolt).toHaveCSS("stroke", await gear.evaluate((path) => getComputedStyle(path).stroke));
+  await expect(bolt).toHaveCSS("stroke-width", "1.5px");
+}
+
+async function expectThemeRow(theme: Locator) {
+  await expect(theme.getByRole("radio")).toHaveCount(3);
+  const row = await bounds(theme.locator("xpath=.."));
+  expect(row.height).toBe(32);
+  expect(await bounds(theme)).toEqual({ x: row.x + 8, y: row.y + 2, width: 116, height: 28 });
+  for (const [index, name] of ["Light", "Dark", "System"].entries()) {
+    const segment = theme.getByRole("radio", { name, exact: true }).locator("xpath=..");
+    expect(await bounds(segment)).toEqual({ x: row.x + 10 + index * 38, y: row.y + 4, width: 36, height: 24 });
+    await expect(segment.locator("svg")).toHaveCSS("width", "16px");
+  }
+}
+
+test("the sidebar shows the name of each theme icon on hover and keyboard focus", async ({ page }) => {
+  await signIn(page);
+  const sidebar = page.getByRole("complementary");
+  const theme = sidebar.getByRole("radiogroup", { name: "Theme" });
+  await expectThemeRow(theme);
+  await expect(theme.getByRole("tooltip")).toHaveCount(0);
+  const signOut = sidebar.getByRole("button", { name: "Sign out" });
+  await signOut.focus();
+  await page.keyboard.press("Tab");
+  for (const name of ["System", "Light", "Dark"]) {
+    const radio = theme.getByRole("radio", { name, exact: true });
+    const segment = radio.locator("xpath=..");
+    await expect(radio).toBeFocused();
+    await expect(radio).toBeChecked();
+    await expect(segment).toHaveCSS("outline-width", "2px");
+    await expect(theme.getByRole("tooltip", { name })).toBeVisible();
+    await radio.press("ArrowRight");
+  }
+  await theme.getByRole("radio", { name: "Dark" }).hover();
+  await expect(theme.getByRole("tooltip")).toHaveCount(1);
+  await expect(theme.getByRole("tooltip", { name: "Dark" })).toBeVisible();
+  await signOut.hover();
+  await expect(theme.getByRole("tooltip", { name: "System" })).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(sidebar.getByRole("button", { name: "Collapse sidebar" })).toBeFocused();
+  for (const name of ["Light", "Dark", "System"]) {
+    const tip = theme.getByRole("tooltip", { name });
+    await theme.getByRole("radio", { name, exact: true }).hover();
+    await expect(tip).toBeVisible();
+    await expect(tip).toBeInViewport({ ratio: 1 });
+    await signOut.hover();
+    await expect(tip).toBeHidden();
+  }
+});
+
+test("Automations uses an outline like Settings in the sidebar and phone menu", async ({ page }) => {
+  await signIn(page);
+  await expectOutlineBolt(page.getByRole("complementary"));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "Menu", exact: true }).click();
+  await expectOutlineBolt(page.getByRole("navigation", { name: "Main" }));
+});
+
+test.describe("touch navigation", () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  test("tapping outside the painted theme segments changes the choice and keeps the menu open", async ({ page }) => {
+    await signIn(page);
+    await page.getByRole("button", { name: "Menu", exact: true }).tap();
+    const nav = page.getByRole("navigation", { name: "Main" });
+    const theme = nav.getByRole("radiogroup", { name: "Theme" });
+    await expectThemeRow(theme);
+    for (const name of ["Light", "Dark", "System"]) {
+      const radio = theme.getByRole("radio", { name, exact: true });
+      const target = await bounds(radio);
+      expect(target.height).toBeGreaterThanOrEqual(44);
+      expect(target.width).toBe(36);
+      await radio.tap({ position: { x: 18, y: name === "Dark" ? target.height - 1 : 1 } });
+      await expect(nav).toBeVisible();
+      await expect(radio).toBeChecked();
+      await expect(theme.getByRole("tooltip")).toHaveCount(0);
+    }
+  });
+});
+
 test("About stays reachable in a short window without trapping focus", async ({ page }) => {
   await page.setViewportSize({ width: 960, height: 240 });
   await page.emulateMedia({ colorScheme: "dark" });

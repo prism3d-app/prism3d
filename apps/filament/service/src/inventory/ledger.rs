@@ -1,5 +1,6 @@
 use std::{fmt::Display, future::Future, num::NonZeroU64, pin::Pin};
 
+use filament::catalog::Catalog;
 use prism3d_contracts::{
     filament::{
         ledger_v1::{
@@ -55,7 +56,7 @@ impl UsageLedger for Owner {
             let receipt = match repeat(&mut tx, principal, id, &intent).await? {
                 Some(receipt) => receipt,
                 None => {
-                    let receipt = apply(&mut tx, command.action).await?;
+                    let receipt = apply(&mut tx, &self.catalog, command.action).await?;
                     receipts::save(&mut tx, principal, id, intent, receipt)
                         .await
                         .map_err(database)?;
@@ -102,7 +103,11 @@ fn intent(action: LedgerAction) -> Value {
     }
 }
 
-async fn apply(tx: &mut Change<'_>, action: LedgerAction) -> Result<LedgerReceipt, LedgerError> {
+async fn apply(
+    tx: &mut Change<'_>,
+    catalog: &Catalog,
+    action: LedgerAction,
+) -> Result<LedgerReceipt, LedgerError> {
     match action {
         LedgerAction::Resolve(resolve) => {
             let row = print_usage::find(tx, resolve.key)
@@ -112,9 +117,10 @@ async fn apply(tx: &mut Change<'_>, action: LedgerAction) -> Result<LedgerReceip
             row.attribution()
                 .map_err(accounting)?
                 .check_resolution(resolve)?;
-            let assigned = print_usage::resolve(tx, resolve.key, &row, resolve.spool.into())
-                .await
-                .map_err(accounting)?;
+            let assigned =
+                print_usage::resolve(tx, catalog, resolve.key, &row, resolve.spool.into())
+                    .await
+                    .map_err(accounting)?;
             let Mapping::Assigned(charge) = assigned.mapping else {
                 return Err(LedgerError::Refused);
             };

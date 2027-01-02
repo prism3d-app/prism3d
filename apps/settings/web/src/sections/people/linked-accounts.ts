@@ -53,7 +53,7 @@ function unread(error: Error) {
 function passkeyAdvice() {
   return html`<p class="hint" data-code="local_proof">To disconnect an online sign-in, sign out and sign in again
     with a local passkey on a personal browser. Select <strong>Remember this browser</strong>.
-    <a class="link-chip" href="/help/help/regain-access">Regain access</a></p>`;
+    <a class="link" href="/help/help/regain-access">Regain access</a></p>`;
 }
 
 interface Actions {

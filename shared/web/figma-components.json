@@ -1,6 +1,5 @@
 {
   "other": [
-    "Appearance / Theme segments",
     "Chip / Learn more",
     "Editor / Floating panel",
     "Help / Question mark",
@@ -2161,6 +2160,203 @@
         "model": {
           "fill": "muted",
           "text": "Secondary"
+        }
+      }
+    },
+    "Appearance / Theme segments": {
+      "Theme=Light": {
+        "root": {
+          "fill": null,
+          "stroke": null,
+          "width": "HUG",
+          "height": 32,
+          "radius": 0,
+          "padding": [0, 0, 0, 8],
+          "gap": 0
+        },
+        "segments": {
+          "fill": "bg",
+          "stroke": "line",
+          "width": "HUG",
+          "height": "HUG",
+          "radius": 8,
+          "padding": [2, 2, 2, 2],
+          "gap": 2
+        },
+        "light": {
+          "fill": "surface",
+          "stroke": "field",
+          "width": 36,
+          "height": 24,
+          "radius": 6,
+          "padding": [0, 0, 0, 0],
+          "gap": "space/2"
+        },
+        "lightIcon": {
+          "fill": null,
+          "stroke": "ink",
+          "width": 14,
+          "height": 14
+        },
+        "dark": {
+          "fill": null,
+          "stroke": null,
+          "width": 36,
+          "height": 24,
+          "radius": 6,
+          "padding": [0, 0, 0, 0],
+          "gap": "space/2"
+        },
+        "darkIcon": {
+          "fill": null,
+          "stroke": "muted",
+          "width": 11.776187896728516,
+          "height": 11.776187896728516
+        },
+        "system": {
+          "fill": null,
+          "stroke": null,
+          "width": 36,
+          "height": 24,
+          "radius": 6,
+          "padding": [0, 0, 0, 0],
+          "gap": "space/2"
+        },
+        "systemIcon": {
+          "fill": null,
+          "stroke": "muted",
+          "width": 12,
+          "height": 11
+        }
+      },
+      "Theme=Dark": {
+        "root": {
+          "fill": null,
+          "stroke": null,
+          "width": "HUG",
+          "height": 32,
+          "radius": 0,
+          "padding": [0, 0, 0, 8],
+          "gap": 0
+        },
+        "segments": {
+          "fill": "bg",
+          "stroke": "line",
+          "width": "HUG",
+          "height": "HUG",
+          "radius": 8,
+          "padding": [2, 2, 2, 2],
+          "gap": 2
+        },
+        "light": {
+          "fill": null,
+          "stroke": null,
+          "width": 36,
+          "height": 24,
+          "radius": 6,
+          "padding": [0, 0, 0, 0],
+          "gap": "space/2"
+        },
+        "lightIcon": {
+          "fill": null,
+          "stroke": "muted",
+          "width": 14,
+          "height": 14
+        },
+        "dark": {
+          "fill": "surface",
+          "stroke": "field",
+          "width": 36,
+          "height": 24,
+          "radius": 6,
+          "padding": [0, 0, 0, 0],
+          "gap": "space/2"
+        },
+        "darkIcon": {
+          "fill": null,
+          "stroke": "ink",
+          "width": 11.776187896728516,
+          "height": 11.776187896728516
+        },
+        "system": {
+          "fill": null,
+          "stroke": null,
+          "width": 36,
+          "height": 24,
+          "radius": 6,
+          "padding": [0, 0, 0, 0],
+          "gap": "space/2"
+        },
+        "systemIcon": {
+          "fill": null,
+          "stroke": "muted",
+          "width": 12,
+          "height": 11
+        }
+      },
+      "Theme=System": {
+        "root": {
+          "fill": null,
+          "stroke": null,
+          "width": "HUG",
+          "height": 32,
+          "radius": 0,
+          "padding": [0, 0, 0, 8],
+          "gap": 0
+        },
+        "segments": {
+          "fill": "bg",
+          "stroke": "line",
+          "width": "HUG",
+          "height": "HUG",
+          "radius": 8,
+          "padding": [2, 2, 2, 2],
+          "gap": 2
+        },
+        "light": {
+          "fill": null,
+          "stroke": null,
+          "width": 36,
+          "height": 24,
+          "radius": 6,
+          "padding": [0, 0, 0, 0],
+          "gap": "space/2"
+        },
+        "lightIcon": {
+          "fill": null,
+          "stroke": "muted",
+          "width": 14,
+          "height": 14
+        },
+        "dark": {
+          "fill": null,
+          "stroke": null,
+          "width": 36,
+          "height": 24,
+          "radius": 6,
+          "padding": [0, 0, 0, 0],
+          "gap": "space/2"
+        },
+        "darkIcon": {
+          "fill": null,
+          "stroke": "muted",
+          "width": 11.776187896728516,
+          "height": 11.776187896728516
+        },
+        "system": {
+          "fill": "surface",
+          "stroke": "field",
+          "width": 36,
+          "height": 24,
+          "radius": 6,
+          "padding": [0, 0, 0, 0],
+          "gap": "space/2"
+        },
+        "systemIcon": {
+          "fill": null,
+          "stroke": "ink",
+          "width": 12,
+          "height": 11
         }
       }
     }

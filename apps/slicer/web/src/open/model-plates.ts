@@ -6,7 +6,14 @@ import type { LibraryModel } from "./library";
 import { overflowOffers } from "./model-overflow";
 import { ModelPlacement } from "./model-placement";
 import type { ModelRequests } from "./model-requests";
-import { changedMembership, type PartMembership, type PartRef } from "./part-membership";
+import {
+  belongsToOriginal,
+  changedMembership,
+  containsPart,
+  type PartMembership,
+  type PartRef,
+} from "./part-membership";
+import { processPart } from "./part-plan";
 import { acceptsParts, PartSources, type PartStage } from "./part-sources";
 import type { Projection } from "./plate-input";
 import { PlateVolume } from "./plate-volume";
@@ -127,7 +134,7 @@ export class ModelPlates {
     if (selected.sourceNumber === null && !changedMembership(selected.membership)) return [];
     const reply = await this.requests.page({ type: "items", ...project(selected), offset });
     if (reply?.type !== "items" || this.membership(id) !== selected.membership) return;
-    for (const row of reply.rows) if (row.ref) this.#issued.add(row.ref);
+    for (const row of reply.rows) if (row.ref) this.#issued.add(Object.freeze(row.ref));
     return reply.rows;
   }
 
@@ -137,13 +144,20 @@ export class ModelPlates {
     const answer = await this.requests.page({ type: "preview", ...project(selected) });
     if (answer?.type !== "preview" || this.membership(id) !== selected.membership) return;
     const result = usablePreview(answer.result);
-    if (result.status === "ready") for (const { part } of result.occurrences) this.#issued.add(part);
+    if (result.status === "ready") for (const { part } of result.occurrences) this.#issued.add(Object.freeze(part));
     this.placement.observe(result, id, selected.membership);
     return { ...answer, result };
   }
 
   membership(id: EditorPlateId) {
     return this.document.read(id)?.membership;
+  }
+
+  processTarget(plate: EditorPlateId, ref: PartRef) {
+    const entry = this.document.read(plate);
+    if (!entry || !this.#issued.has(ref) || !belongsToOriginal(entry.sourceNumber, ref) || !containsPart(entry, ref))
+      return;
+    return processPart(ref, this.document.plainSource);
   }
 
   lockedParts(id: EditorPlateId): readonly PartRef[] {
@@ -207,9 +221,15 @@ export class ModelPlates {
   capture = (editorPlate: EditorPlateId, plan: Projection, signal: AbortSignal, volume?: ValidationVolume | null) =>
     this.volume.guard(editorPlate, volume, signal, async () => {
       const selected = this.document.read(editorPlate);
-      if (selected?.sourceNumber == null || changedMembership(selected.membership)) return "geometry";
+      if (selected?.sourceNumber == null) return "geometry";
+      const { added, excluded, placements } = selected.membership;
+      // Placement corrections preserve the original IDs. A changed set of occurrences needs rebinding first.
+      if (added.length || excluded.length) return "geometry";
       const plate = selected.sourceNumber;
-      const reply = await this.requests.prepare({ type: "snapshot", plate, editorPlate, plan }, signal);
+      const reply = await this.requests.prepare(
+        { type: "snapshot", plate, editorPlate, plan, ...(placements && { placements }) },
+        signal,
+      );
       return reply?.type === "snapshot" ? reply.result : undefined;
     });
 }

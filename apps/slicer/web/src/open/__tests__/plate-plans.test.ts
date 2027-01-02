@@ -1,6 +1,5 @@
 import { expect, test } from "bun:test";
 import { Blob as NativeBlob } from "node:buffer";
-import { writeArchive } from "@prism3d/shared/archive";
 import { BrowserRuntime } from "@prism3d/shared/runtime";
 import type { ValidationVolume } from "../../physical-target/reference-volume";
 import { ModelReader } from "../model-reader";
@@ -9,6 +8,7 @@ import { partKey } from "../part-placements";
 import { type Input, inputAnswer, type Limits, type Overrides } from "../plate-input";
 import type { Selection } from "../plate-plans";
 import { type ToWorker, WorkerSide } from "../worker-side";
+import { mesh, plate, plateProject } from "./plate-project";
 
 const a = { distributionId: "alpha", key: "build1-target1-profiles1", slots: 2 };
 const b = { ...a, distributionId: "beta" };
@@ -56,39 +56,9 @@ const model = `<object id="7"><components>
 const volume = `<object id="7"><metadata key="extruder" value="2"/>
   <metadata key="foreign_speed" value="saved"/>
   <part id="1" subtype="normal_part"/><part id="2" subtype="modifier_part"/></object>`;
-function mesh(id: number, paint: string) {
-  return `<object id="${id}"><mesh><vertices><vertex x="0" y="0" z="0"/>
-    <vertex x="3" y="0" z="0"/><vertex x="0" y="2" z="1"/></vertices>
-    <triangles><triangle v1="2" v2="0" v3="1" ${paint}/></triangles></mesh></object>`;
-}
-function plate(number: number, instances: number[]) {
-  const rows = instances.map(
-    (index) => `<model_instance><metadata key="object_id" value="7"/>
-    <metadata key="instance_id" value="${index}"/></model_instance>`,
-  );
-  return `<plate><metadata key="plater_id" value="${number}"/>${rows.join("")}</plate>`;
-}
-async function project(paint = 'paint_color="4"', table = volume, extra: Record<string, string> = {}) {
-  const parts = {
-    "[Content_Types].xml": `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
-      <Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>`,
-    "_rels/.rels": `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-      <Relationship Id="root" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel" Target="/3D/a.model"/></Relationships>`,
-    "3D/a.model": `<model xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">
-      <resources>${mesh(1, paint)}${mesh(2, "")}${model}</resources>
-      <build><item objectid="7"/><item objectid="7" transform="0 1 0 2 0 0 0 0 1 250 20 4"/>
-      <item objectid="7" transform="1 0 0 0 1 0 0 0 1 300 20 0"/></build></model>`,
-    "Metadata/project_settings.config": JSON.stringify({
-      printable_area: ["0x0", "200x0", "200x100", "0x100"],
-      start_gcode: "not executable",
-    }),
-    "Metadata/model_settings.config": `<config>${table}${plate(2, [1, 2])}${plate(1, [0])}</config>`,
-    ...extra,
-  };
-  const file = await writeArchive(
-    new Map(Object.entries(parts).map(([path, text]) => [path, new TextEncoder().encode(text)])),
-  );
-  return new NativeBlob([await file.arrayBuffer()]);
+
+function project(paint = 'paint_color="4"', table = volume, extra?: Record<string, string>) {
+  return plateProject(`${mesh(1, paint)}${mesh(2, "")}${model}`, table, extra);
 }
 
 // Exercise refusal and transfer paths in process. The round trip and Library cases use the real module worker.
@@ -594,6 +564,27 @@ test("a snapshot cannot be assembled from a different document's original file",
   }
 });
 
+test("moving an occurrence refuses both original snapshots even after reordering plates", async () => {
+  const open = await session();
+  try {
+    open.plans.edit("plate1", edits);
+    open.plans.select("plate1", b);
+    const part = (await open.items("plate2", 0))?.[0]?.ref;
+    if (!part) throw new Error("Missing occurrence");
+    expect(open.parts.beginMove("plate2", part)?.("plate1")?.apply()).toBe("plate1");
+    expect(open.command({ type: "reorder-plate", plate: "plate2", index: 0 })).toBe(true);
+    const refused = { status: "refused", reason: "geometry" } as const;
+    expect(await open.plans.prepare("plate2", adapter(a))).toEqual(refused);
+    expect(await open.plans.prepare("plate1", adapter(b))).toEqual(refused);
+    expect(open.command({ type: "undo" })).toBe(true);
+    expect(open.command({ type: "undo" })).toBe(true);
+    const restored = await open.plans.prepare("plate2", adapter(a));
+    expect(restored).toMatchObject({ status: "ready", checked: { objects: expectedPlate() } });
+  } finally {
+    open.close();
+  }
+});
+
 test("model part edits only accept issued occurrences and affect both worker projections", async () => {
   const open = new OpenModel("plates.3mf", await project(), () => new ModelPort());
   try {
@@ -618,6 +609,48 @@ test("model part edits only accept issued occurrences and affect both worker pro
     expect((await open.items(destination, 0))?.map(({ ref }) => ref)).toContainEqual(part);
     expect(open.command({ type: "undo" })).toBe(true);
     expect((await open.items(source, 0))?.map(({ ref }) => ref)).toContainEqual(part);
+  } finally {
+    open.close();
+  }
+});
+
+test("a placed assembly keeps its modifier on the correct occurrence after a plate reorder and a refused save", async () => {
+  const open = await session();
+  try {
+    const scene = (await open.preview("plate2"))?.result;
+    if (scene?.status !== "ready" || !scene.occurrences[0]) throw new Error("Missing assembly");
+    const keys = new Set([partKey(scene.occurrences[0].part)]);
+    const edit = open.parts.placement.begin("plate2", scene, keys);
+    expect(edit?.commit({ type: "translate", deltaMm: [6, 4, 2] })).toBe(true);
+    expect(open.command({ type: "reorder-plate", plate: "plate2", index: 0 })).toBe(true);
+    expect(open.plans.configure("plate2", a, settings)).toBe(true);
+    const written = await open.writeEditable();
+    expect(written).toMatchObject({ status: "review", canSave: false });
+    expect("file" in written).toBe(false);
+    const noModifier = { ...limits, features: limits.features.filter((feature) => feature !== "modifier") };
+    expect(await open.plans.prepare("plate2", adapter(a, noModifier))).toEqual({
+      status: "refused",
+      reason: "modifier",
+    });
+    const prepared = await open.plans.prepare("plate2", adapter(a));
+    if (prepared.status !== "ready") throw new Error(prepared.reason);
+    expect(prepared.checked.overrides).toEqual(settings);
+    expect(prepared.checked.objects).toMatchObject({
+      id: "plate2",
+      objects: [
+        {
+          id: "i1",
+          parts: [
+            { id: "i1.p0.f0", kind: "solid", transform: [0, 2, 0, 22, 1, 0, 0, 26, 0, 0, 1, 6] },
+            { id: "i1.p1.f0", kind: "modifier", transform: [0, 2, 0, 16, 1, 0, 0, 24, 0, 0, 1, 6] },
+          ],
+        },
+        {
+          id: "i2",
+          parts: [{}, { id: "i2.p1.f0", kind: "modifier", transform: [1, 0, 0, 60, 0, 1, 0, 20, 0, 0, 1, 0] }],
+        },
+      ],
+    });
   } finally {
     open.close();
   }

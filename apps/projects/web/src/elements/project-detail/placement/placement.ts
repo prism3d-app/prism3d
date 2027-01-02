@@ -49,7 +49,7 @@ export class Placement {
   }
 
   trigger() {
-    return html`<button id=${this.opener} type="button" class="link-chip" @click=${this.check}>Placement</button>`;
+    return html`<button id=${this.opener} type="button" class="link" @click=${this.check}>Placement</button>`;
   }
 
   private readonly close = () => {

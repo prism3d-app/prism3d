@@ -10,10 +10,12 @@ import {
   listUrl,
   missing,
   mount,
+  mountParts,
   nozzle,
   openForm,
   openItem,
   opening,
+  partsUrl,
   user,
 } from "./fixture";
 
@@ -21,7 +23,7 @@ test("the inventory distinguishes loading and a failed read from an empty list, 
   const request = Promise.withResolvers<Response>();
   let online = false;
   const { screen } = mount((url) => (url === listUrl ? (online ? list([]) : request.promise) : missing()));
-  await screen.findByRole("status");
+  await screen.findByText("Loading inventory…");
   expect(screen.queryByRole("region", { name: "Inventory" })).toBeNull();
   request.resolve(new Response(null, { status: 503 }));
   expect((await screen.findByRole("alert")).dataset["error"]).toBe("load_failed");
@@ -32,7 +34,7 @@ test("the inventory distinguishes loading and a failed read from an empty list, 
   expect(screen.getByRole("button", { name: "Add item" }).hasAttribute("disabled")).toBe(false);
 });
 
-test("Needs reorder includes the threshold and excludes zero stock without a threshold", async () => {
+test("Needs attention includes the threshold and excludes zero stock without a threshold", async () => {
   const grease = {
     ...nozzle,
     id: "grease",
@@ -42,27 +44,45 @@ test("Needs reorder includes the threshold and excludes zero stock without a thr
     reorder_level: null,
   };
   const clips = { ...nozzle, id: "clips", name: "Cable clips", on_hand: 6, reorder_level: 5 };
-  const { screen } = mount(() => list([nozzle, grease, clips]));
-  const filter = await screen.findByRole("group", { name: "Inventory filter" });
+  const { screen } = mountParts((url) => (url === partsUrl ? Response.json([]) : list([nozzle, grease, clips])));
+  const filter = await screen.findByRole("group", { name: "Inventory section" });
   const group = within(filter);
-  const needs = group.getByRole("button", { name: "Needs reorder · 1" });
+  const needs = await group.findByRole("button", { name: "Needs attention · 1" });
+  expect(group.getByRole("button", { name: "Parts", pressed: true })).not.toBeNull();
   fireEvent.click(needs);
-  const inventory = within(screen.getByRole("region", { name: "Inventory" }));
-  await waitFor(() => expect(needs.getAttribute("aria-pressed")).toBe("true"));
+  const inventory = within(await screen.findByRole("region", { name: "Inventory" }));
+  expect(screen.getByRole("button", { name: "Needs attention · 1", pressed: true })).not.toBeNull();
   expect(inventory.getAllByRole("listitem")).toHaveLength(1);
   expect(inventory.getByText(nozzle.name, { exact: true })).not.toBeNull();
-  fireEvent.click(group.getByRole("button", { name: "All" }));
+  fireEvent.click(group.getByRole("button", { name: "Supplies" }));
   await waitFor(() => expect(inventory.getAllByRole("listitem")).toHaveLength(3));
   expect(inventory.getByRole("button", { name: /^Grease Any printer/ })).not.toBeNull();
 });
 
 test("the reorder filter explains an empty result without hiding the overall stock", async () => {
   const { screen } = mount(() => list([{ ...nozzle, on_hand: 4, reorder_level: 3 }]));
-  fireEvent.click(await screen.findByRole("button", { name: "Needs reorder · 0" }));
+  await screen.findByRole("region", { name: "Inventory" });
+  fireEvent.click(await screen.findByRole("button", { name: "Needs attention · 0" }));
   expect((await screen.findByRole("status")).dataset["result"]).toBe("no_reorder");
   expect(screen.queryByText(nozzle.name, { exact: true })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "All" }));
+  fireEvent.click(screen.getByRole("button", { name: "Supplies" }));
   await screen.findByText(nozzle.name, { exact: true });
+});
+
+test("Needs attention does not report zero while supplies are unavailable and can retry", async () => {
+  let available = false;
+  const { screen } = mountParts((url) => {
+    if (url === partsUrl) return Response.json([]);
+    return available ? list() : new Response(null, { status: 503 });
+  });
+  await screen.findByRole("heading", { name: "No parts yet" });
+  fireEvent.click(screen.getByRole("button", { name: "Needs attention" }));
+  expect((await screen.findByRole("alert")).dataset["error"]).toBe("load_failed");
+  expect(screen.queryByRole("button", { name: "Needs attention · 0" })).toBeNull();
+  available = true;
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await screen.findByRole("button", { name: "Needs attention · 1", pressed: true });
+  await within(screen.getByRole("region", { name: "Inventory" })).findByText(nozzle.name);
 });
 
 test.each([user, admin])(
@@ -83,6 +103,7 @@ test.each([user, admin])(
       if (url === listUrl && init.method === "POST") {
         expect(JSON.parse(String(init.body))).toEqual({
           name: "Cable clips",
+          category: null,
           on_hand: 0,
           compatibility: { kind: "unknown" },
           unit: null,
@@ -166,6 +187,7 @@ test("editing saves multiple model IDs and exact cost without treating on hand a
     expect(JSON.parse(String(init.body))).toEqual({
       revision: 7,
       name: nozzle.name,
+      category: "cleaning",
       unit: "Box",
       part_number: "FR-20",
       seller: "Example seller",
@@ -174,12 +196,18 @@ test("editing saves multiple model IDs and exact cost without treating on hand a
       compatibility: { kind: "models", models: ["mk4s", "core-one"] },
       last_paid: { currency: "EUR", amount: "14.900001" },
     });
-    item = { ...nozzle, location: "Shelf C", last_paid: { currency: "EUR", amount: "14.900001" } };
+    item = {
+      ...nozzle,
+      category: "cleaning",
+      location: "Shelf C",
+      last_paid: { currency: "EUR", amount: "14.900001" },
+    };
     return new Response(null, { status: 204 });
   });
   await openItem(screen);
   const form = await openForm(screen, "Edit item");
   expect(form.queryByLabelText("On hand")).toBeNull();
+  fireEvent.change(form.getByLabelText("Category (optional)"), { target: { value: "cleaning" } });
   fireEvent.change(form.getByLabelText("Fits"), { target: { value: "models" } });
   fireEvent.click(await form.findByRole("checkbox", { name: "Prusa MK4S" }));
   fireEvent.click(form.getByRole("checkbox", { name: "CORE One" }));
@@ -193,6 +221,7 @@ test("editing saves multiple model IDs and exact cost without treating on hand a
   const facts = within(await screen.findByRole("region", { name: "Details" }));
   await facts.findByText("Shelf C", { exact: true });
   expect(facts.getByText("EUR 14.900001", { exact: true })).not.toBeNull();
+  expect(facts.getByText("Cleaning", { exact: true })).not.toBeNull();
 });
 
 test("a refused detail save can retry without losing the draft", async () => {

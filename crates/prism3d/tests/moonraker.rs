@@ -384,7 +384,7 @@ async fn an_unknown_printer_model_is_refused() {
 }
 
 #[tokio::test]
-async fn the_printer_models_start_with_the_snapmaker_u1() {
+async fn the_moonraker_models_are_the_catalogs_by_brand_then_any_other() {
     let db = common::database().await;
     let (app, cookie) = signed_in_app(&db).await;
     let models: Value = common::client()
@@ -396,8 +396,29 @@ async fn the_printer_models_start_with_the_snapmaker_u1() {
         .json()
         .await
         .unwrap();
-    assert_eq!(models[0]["id"], "snapmaker-u1");
-    assert_eq!(models[0]["drawing"], "toolchanger");
+    let ids: Vec<&str> = models
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|model| model["protocol"] == "moonraker")
+        .map(|model| model["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        ids,
+        [
+            "qidi-q1-pro",
+            "qidi-q2",
+            "snapmaker-u1",
+            "sovol-sv08",
+            "sovol-sv08-max",
+            "voron-0",
+            "voron-2",
+            "voron-legacy",
+            "voron-switchwire",
+            "voron-trident",
+            "other-moonraker",
+        ]
+    );
 }
 
 #[tokio::test]

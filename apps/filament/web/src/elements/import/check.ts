@@ -85,7 +85,7 @@ function alreadyHere(here: Here, show: () => void, open: boolean, id: string) {
           open
             ? nothing
             : html`
-          <button type="button" class="link-chip" @click=${show}>Show the ${here.length} →</button>`
+          <button type="button" class="link" @click=${show}>Show the ${here.length} →</button>`
         }
       </div>
       ${

@@ -68,10 +68,29 @@ GPU performance.
 ## Opening a model in Slicer
 
 The [Slicer page](../../apps/slicer/web/src/elements/page/page.ts) at `/workspace/slicer`
-is installed with Projects. It needs a signed-in profile but no printer. A native
-single-file chooser supplies the file. The device copy lives only in this document:
-the page neither uploads it nor keeps a writable handle. A phone-width visit
-doesn't put a file input on screen. Narrowing the window keeps an open copy.
+ships with Projects in Workshop and Workspace. It needs a signed-in profile
+but no printer or slicing engine. **From this device** opens a file through a
+read-only chooser; opening it does not upload the file or grant a writable
+handle. **From Library** reads an exact authorized revision. A phone-width
+visit doesn't show a file input; narrowing the window keeps an open copy.
+An open model belongs to the document session. To keep edits beyond that
+session, use an explicit [Library save](#preparing-a-library-save) or, on a
+verified personal browser, [draft recovery](#browser-draft-records).
+
+Both shells mount the same [plate editor](../../apps/slicer/web/src/elements/page/plate-editor.ts).
+Keep [panel state](../../apps/slicer/web/src/elements/page/panels.ts) separate
+from edits and job input. **Plates & parts** borrows the manual **Setup** space.
+Its search reads item pages, not other plates’ geometry. A new search or edit
+invalidates earlier results. **Full** makes the model area inert but keeps the
+viewport mounted; changing height must not refit the camera, close an active
+tool or turn a selection into a settings override.
+
+The **Global** print bar uses the existing server profile choice. Show its
+process, target, engine and execution location separately from the catalog
+hardware and the file’s inert settings. A missing profile leaves editing
+available. Never use printer sync as slice or save admission. See the
+[mounted layout checks](../../e2e/apps/slicer/viewport.browser.ts) and
+[server workflow](../../e2e/apps/slicer/server.browser.ts).
 
 The [open model](../../apps/slicer/web/src/open/open-model.ts) starts a
 dedicated module worker per file. Send the `Blob` and file name, not a
@@ -89,9 +108,11 @@ invalidate preparation or slice results. Manual moves involving a locked plate
 are staged for confirmation from either the part menu or a drop. A document
 edit, undo or redo makes an outstanding move stale. Only the confirmed
 transfer changes membership, including creation of a new unlocked destination
-when requested. It invalidates just the two affected plate IDs. The lock state
-is available to future arrangement work ([#1141](https://github.com/prism3d-app/prism3d/issues/1141));
-it does not run arrangement or add a Library persistence format.
+when requested. It invalidates just the two affected plate IDs.
+[Arrange and overflow](slicer-arrange.md) honor plate locks and use the
+[selected hardware geometry](../../apps/slicer/web/src/physical-target/sources.md)
+when applicable; selecting hardware never repositions parts. Accepted
+placements and locks persist in the [editable 3MF](#writing-an-editable-slicer-project).
 
 - `ModelReader` uses the [runtime's OpenWork](../adr/0008-frontend-composition.md#one-worker-per-open-model-session)
   as the sole owner, even while reading. Opening another file closes the
@@ -347,7 +368,8 @@ Keep import numbers for source warnings and native history; use editor IDs for s
 results. The worker still owns source geometry, part IDs, paint and settings.
 Changing plate order or name does not rewrite the imported model.
 
-`OpenModel.command`, `plans.select`, `edit` and `configure` use the same
+`OpenModel.command`, `plans.select`, `edit`, `configure` and confirmed
+`stageProcess` changes use the same
 bounded undo history. A refused or unsubmitted command leaves it alone.
 Edits that affect a slice advance the affected plate's revision and abort
 its in-flight work. Pure ordering changes do not invalidate slice input.
@@ -365,10 +387,11 @@ reopens that source and overlay, starts a fresh history and does not reuse
 results. Closing a model retires its result handles; leaving a page does not.
 Library sources require the original access. If access is lost, reopening
 from the Library reads the exact original again with verified credentials.
-This is an in-process boundary, not a save format or reload recovery.
-[#1139](https://github.com/prism3d-app/prism3d/issues/1139)
-owns durable editable saves and draft storage. Neither a selected-plate
-server upload nor an engine invocation is the editable document.
+The token alone is an in-process boundary, not a save format or reload
+recovery. [Editable 3MF](#writing-an-editable-slicer-project) and
+[draft records](#browser-draft-records) provide separate persistence paths.
+Neither a selected-plate [server job upload](slicer-jobs.md) nor an engine
+invocation is the editable document.
 
 Local capture and native preparation share one worker slot so they do not
 copy large geometry concurrently. A newer request waits cancellably for an
@@ -382,10 +405,10 @@ captures the whole ordered document, including plates never loaded in the
 viewport. It sends the overlay and inert source revision references to the
 same browser worker that holds the immutable inputs. It returns a new 3MF
 `Blob`, not an upload, revision, download action, engine input, or draft.
-Projects still controls revision access and persistence. [Save to Library
-(#1920)](https://github.com/prism3d-app/prism3d/issues/1920) will own the
-review and explicit write; [#1921](https://github.com/prism3d-app/prism3d/issues/1921)
-owns reload recovery.
+Projects still controls revision access and persistence.
+[Save to Library](#preparing-a-library-save) owns the review and explicit
+write; [browser draft recovery](#browser-draft-records) does not go through
+the writer.
 
 The file uses a standard Core 3MF build in millimeters. Each occurrence,
 including each copy, is a build item whose component transforms are relative
@@ -397,7 +420,8 @@ not a dummy mesh or G-code entry.
 `Metadata/prism3d-slicer.json` version 1 binds every Core build index and
 its object ID exactly once to an ordered plate and records plate IDs and names, next identity
 counters, locks, supported browser plans, an optional document-level
-`physicalTarget` (`modelId`, `surfaceId`, `nozzleId`) and per-source file names,
+`physicalTarget` (`modelId`, `surfaceId`, `nozzleId`), optional `globalProcess`
+overrides and per-source file names,
 revision IDs and available 3MF credit and license metadata. On reopen this
 is untrusted data, not a source of Library reads, authentication or engine
 authority. An absent target means no manual printer was assigned; the reader
@@ -515,8 +539,15 @@ geometry; accepted sources stay available for undo. An in-process snapshot
 keeps only the added sources referenced by its captured membership and
 replays those exact bytes in source-ID order before reopening. Library
 sources in an otherwise local model still belong to the authorized runtime.
-Neither native nor local preparation may reuse original geometry for an
-edited membership until its format can express those edits.
+The local snapshot can apply placement edits to original occurrences.
+It uses the same occurrence check and plate-local transform as the preview
+and editable writer. Apply the correction **after** composing the source
+components and subtracting the bed origin, once per leaf. Duplicate or
+unresolved corrections refuse the entire snapshot. Additions, copies,
+removals and moves between plates still require new occurrence bindings:
+local preparation refuses these changes until a supported editable file is
+written and reopened. Native preparation cannot apply even a placement
+edit and must never upload the old geometry in its place.
 
 ### Switching engines without rewriting the model
 
@@ -531,6 +562,35 @@ machine, process, filament and sparse local overrides for that selection.
 layer ranges (each height applies from its Z until the next change). `read`
 returns a copy. Foreign file settings stay inert in the model worker; never
 copy them into an active namespace based on the generator string.
+
+#### Project and plate process settings
+
+`plans.process(plate)` returns separate copies of the explicit Global and
+plate values for the plate's exact selection. It returns nothing until a
+selection is made. New plates inherit as soon as they select the same
+combination. A different build, target, profile set or filament count has
+its own namespace. Switching back restores the previous one. The project
+never selects an engine or translates a native setting by matching its name.
+
+Pass the trusted `describeLocal` result as `target` to
+`plans.stageProcess({ plate, target, scope, key, value })`. Choose `global`
+or `plate`. The anchor plate must still have that exact selection and the
+value must fit the declared process field. Use `null` to remove an override,
+not to copy the current parent value. Drop the returned function to cancel;
+calling it commits one undo step only while the document is writable and
+unchanged. The SDK still checks dependencies and resolves native defaults
+and preset chains during validation. Neither an edit nor a saved setting
+authorizes execution.
+
+Store `globalProcess` once in the document, keyed by `selectionKey`, not on
+every plate. The editable manifest and draft accept up to 256 nonempty
+namespaces and 1 MiB of UTF-8 JSON in total. Omit the field when empty.
+`read().overrides` and `configure` deal only in explicit plate and local
+data. Merge Global under the plate's process values only for `prepare`;
+leave object and leaf overrides sparse. Changing Global expires results
+only for plates inheriting that key in that namespace. Explicitly setting
+a plate to its Global value pins it for future changes without changing
+today's SDK input. A printer report alone is not a document edit.
 
 `prepare` requests one [snapshot](../../apps/slicer/web/src/open/plate-snapshot.ts),
 not the server upload format or the viewport buffers. `iN` refers to source
@@ -554,8 +614,11 @@ switch or close supersedes the old invocation, even after switching back.
 An edit also invalidates that plate's pending or completed server result;
 the plain server serializer cannot represent these plans.
 
-The [round-trip tests](../../apps/slicer/web/src/open/__tests__/plate-plans.test.ts)
-stop at validation. The [local plate adapter](../../apps/slicer/web/src/local/plate.ts)
+The [projection tests](../../apps/slicer/web/src/open/__tests__/plate-plans.test.ts)
+stop at validation. A representable modifier can be projected even though
+the [editable writer](#writing-an-editable-slicer-project) refuses vendor
+object and volume tables. Never save such a modifier as a solid.
+The [local plate adapter](../../apps/slicer/web/src/local/plate.ts)
 connects the same session to the pinned public SDK. The app workspace
 already uses `@prism3d/slicer`, so the SDK is installed as
 `@prism3d/slicer-sdk`. `describeLocal` normalizes trusted metadata without
@@ -590,6 +653,16 @@ result, not a copy. Retrying replaces that plate's prior attempt. Edits, engine
 changes, model close and withdrawal of the associated lifetime discard affected
 state and bytes; a sibling edit or failure leaves other current results alone.
 No session storage, upload or server fallback is involved.
+
+The [editable round trip](../../apps/slicer/web/src/local/__tests__/editable-round-trip.test.ts)
+runs two signed test packages through the SDK and the real model worker.
+It saves with B selected and reopens the 3MF bytes, not an in-memory
+snapshot. A fresh validation of A reproduces its recipe when the Core
+indices, geometry, edits, pins and settings are unchanged. This is not
+result reuse: the new session starts at revision zero with no live jobs.
+The source Library revision in the file is credit, not access to that
+revision. The test also checks that a package without paint support
+cannot read assets or flatten the model.
 
 The [session tests](../../apps/slicer/web/src/local/__tests__/model.test.ts)
 run a real model worker and a separate signed synthetic mesh echo in

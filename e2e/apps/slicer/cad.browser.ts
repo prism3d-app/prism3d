@@ -60,6 +60,7 @@ test("a saved CAD file from this device keeps both named bodies in place on one 
     buffer: Buffer.from(await file.arrayBuffer()),
   });
 
+  await page.getByRole("button", { name: "Plates & parts" }).click();
   const plates = page.getByRole("region", { name: "Plates and parts" });
   await expect(plates.getByRole("button", { name: /^Plate \d+$/ })).toHaveCount(1);
   await expect(plates.getByRole("button", { name: "Plate 01", exact: true })).toHaveAttribute("aria-pressed", "true");

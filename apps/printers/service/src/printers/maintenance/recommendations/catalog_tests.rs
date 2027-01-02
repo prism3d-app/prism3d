@@ -14,7 +14,7 @@ fn covered_models_are_exact_supported_ids_with_recommendations() {
         assert!(!for_model(id).is_empty(), "empty catalog model: {id}");
     }
 
-    for model in MODELS {
+    for model in MODELS.iter() {
         assert_eq!(
             covered.contains(model.id),
             !for_model(model.id).is_empty(),

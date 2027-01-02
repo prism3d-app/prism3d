@@ -8,10 +8,11 @@ use crate::Equipment;
 use crate::startup_tests::{IdentityFixture, listener, test_runtime};
 use crate::test_database::Database;
 
+mod individual;
 mod invoice;
 
 struct Workshop {
-    _db: Database,
+    _db: Arc<Database>,
     client: Client,
     address: String,
     identity: Arc<IdentityFixture>,
@@ -26,9 +27,17 @@ impl Drop for Workshop {
 
 impl Workshop {
     async fn empty() -> Self {
-        let db = Database::new().await;
-        let identity = Arc::new(IdentityFixture::default());
+        Self::start(Arc::new(Database::new().await), Uuid::nil()).await
+    }
+
+    async fn as_profile(&self, profile: Uuid) -> Self {
+        Self::start(self._db.clone(), profile).await
+    }
+
+    async fn start(db: Arc<Database>, profile: Uuid) -> Self {
+        let identity = IdentityFixture::for_profile(profile);
         identity.verified_session.store(true, Ordering::SeqCst);
+        let identity = Arc::new(identity);
         let catalog = tempfile::tempdir().unwrap();
         let equipment = Equipment::configured(catalog.path(), "off").unwrap();
         let runtime = test_runtime(&db.pool, identity.clone(), equipment).await;
@@ -36,13 +45,18 @@ impl Workshop {
         Self {
             _db: db,
             client: Client::new(),
-            address: format!("{origin}/api/printers/parts"),
+            address: format!("{origin}/api/printers"),
             identity,
             server,
         }
     }
 
     async fn request(&self, method: Method, path: &str, body: Option<Value>) -> Response {
+        self.request_at(method, &format!("/supplies{path}"), body)
+            .await
+    }
+
+    async fn request_at(&self, method: Method, path: &str, body: Option<Value>) -> Response {
         let mut request = self
             .client
             .request(method, format!("{}{path}", self.address));
@@ -53,7 +67,11 @@ impl Workshop {
     }
 
     async fn read(&self, path: &str) -> Value {
-        let response = self.request(Method::GET, path, None).await;
+        self.read_at(&format!("/supplies{path}")).await
+    }
+
+    async fn read_at(&self, path: &str) -> Value {
+        let response = self.request_at(Method::GET, path, None).await;
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(response.headers()["cache-control"], "private, no-store");
         response.json().await.unwrap()
@@ -97,6 +115,7 @@ async fn a_user_tracks_stock_without_printers_and_cannot_repeat_a_movement() {
     let item = format!("/{id}");
     let saved = workshop.read(&item).await;
     assert_eq!(saved["item"]["compatibility"], json!({"kind":"unknown"}));
+    assert_eq!(saved["item"].get("category"), Some(&Value::Null));
     assert_eq!(saved["item"]["name"], "Spare plate");
     assert_eq!(saved["history"][0]["kind"], "opening");
 
@@ -177,7 +196,7 @@ async fn editing_metadata_preserves_count_history_and_exact_compatibility() {
     );
     let mut edit = json!({
         "name":"Nozzle 0.4 mm", "revision":1, "unit":"each", "part_number":"ABC-04", "location":"Bin B",
-        "seller":"Example Parts", "reorder_level": 4,
+        "seller":"Example Parts", "reorder_level": 4, "category":"cleaning",
         "compatibility":{"kind":"models", "models":["snapmaker-u1","snapmaker-u1","prusa-core-one"]},
         "last_paid":{"amount":"9.1200", "currency":" eur "},
     });
@@ -195,7 +214,7 @@ async fn editing_metadata_preserves_count_history_and_exact_compatibility() {
         saved["item"],
         json!({
             "id": id, "name":"Nozzle 0.4 mm", "revision":2, "on_hand":4, "unit":"each", "part_number":"ABC-04",
-            "location":"Bin B", "seller":"Example Parts", "reorder_level":4,
+            "location":"Bin B", "seller":"Example Parts", "reorder_level":4, "category":"cleaning",
             "compatibility":{"kind":"models", "models":["prusa-core-one","snapmaker-u1"]},
             "last_paid":{"amount":"9.12","currency":"EUR"},
         })
@@ -219,6 +238,44 @@ async fn editing_metadata_preserves_count_history_and_exact_compatibility() {
             .is_client_error()
     );
     assert_eq!(workshop.read(&item).await, saved);
+}
+
+#[tokio::test]
+async fn the_published_supply_categories_are_valid_and_can_be_cleared() {
+    let workshop = Workshop::empty().await;
+    let options = workshop.read("").await;
+    let choices = options["categories"].as_array().unwrap();
+    assert_eq!(choices.len(), 5);
+    for choice in choices {
+        let id = workshop
+            .add(json!({"name":choice["name"],"on_hand":1,"category":choice["id"]}))
+            .await;
+        let path = format!("/{id}");
+        assert_eq!(workshop.read(&path).await["item"]["category"], choice["id"]);
+        let clear = json!({"name":choice["name"],"revision":1,"category":null});
+        assert_eq!(
+            workshop
+                .request(Method::PUT, &path, Some(clear))
+                .await
+                .status(),
+            StatusCode::NO_CONTENT
+        );
+        let cleared = workshop.read(&path).await;
+        assert_eq!(cleared["item"].get("category"), Some(&Value::Null));
+        assert_eq!(cleared["item"]["on_hand"], 1);
+    }
+    let invalid = json!({"name":"Unknown category","on_hand":1,"category":"not_a_category"});
+    assert!(
+        workshop
+            .request(Method::POST, "", Some(invalid))
+            .await
+            .status()
+            .is_client_error()
+    );
+    assert_eq!(
+        workshop.read("").await["items"].as_array().unwrap().len(),
+        5
+    );
 }
 
 #[tokio::test]

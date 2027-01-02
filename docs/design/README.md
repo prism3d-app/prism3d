@@ -17,19 +17,24 @@ The library's Foundations and Components pages are the source of truth for token
 ## The screen
 
 Use the [app link rules](https://www.figma.com/design/QCN6VVg3RJ1QcVu9jb6LkY?node-id=62-796).
-An in-app text destination is a real link styled as an [unselected chip](https://www.figma.com/design/QCN6VVg3RJ1QcVu9jb6LkY?node-id=29-2)
-(`link-chip`), even after a visit. This includes article links, section jumps and linked breadcrumbs.
-Leave the current crumb plain. Group dense links beside their paragraph and let groups and long
-labels wrap. Keep navigation rows, tabs, menus and existing actions intact. **Learn more** and
-similar contextual Help actions remain buttons and use the compact
+Use a real, underlined text link (`link`) for a destination inside the app. Use `accent` even after a
+visit, and `ink` on hover or focus. In a sentence or note, keep the link where it was written.
+Inherit the surrounding type and line height. Let long labels and addresses wrap. Use the same
+style for section jumps, breadcrumbs, the phone back link and standalone links such as **Open in Help**.
+Leave the current crumb plain. List related links one per line. On a phone, keep a 44 px tap target
+when the link is the only target in its row.
+
+External text links (`external-link`) follow the same rule, but add ↗ and turn `muted` after a visit.
+In Help, keep the internet notice. Give links and chips a 2 px `accent` keyboard focus ring with
+2 px clearance.
+
+Use [chips](https://www.figma.com/design/QCN6VVg3RJ1QcVu9jb6LkY?node-id=29-2) for choices:
+filters, tags and tabs within a page, including Settings categories. Keep navigation rows and menus
+intact. **Learn more** and similar contextual Help actions remain buttons and use the compact
 [Chip / Learn more](https://www.figma.com/design/QCN6VVg3RJ1QcVu9jb6LkY?node-id=29-7)
 (`help-learn`): Secondary type with 2 px by 8 px padding. On a Settings card it ends the title row,
 after the scope and any action such as **Reset**, and takes no row of its own. A card whose
 title is a bare heading gets a title row for it.
-
-Only external text links (`external-link`) are underlined and marked ↗. Use accent, muted after
-a visit and ink on hover or focus. Let long addresses break. Give both links and chips a 2 px
-accent keyboard focus ring with 2 px clearance.
 
 The workshop keeps navigation in view while pages scroll. The [expanded sidebar and icon rail](https://www.figma.com/design/QCN6VVg3RJ1QcVu9jb6LkY?node-id=63-143) show the same primary destinations in the same order and keep the mark at the top. The width button stays at the bottom even in a [short window](https://www.figma.com/design/QCN6VVg3RJ1QcVu9jb6LkY?node-id=63-301), where the middle can scroll independently. Rail links and the expand button keep their accessible names and show labels on hover or keyboard focus. Below the divider, the [expanded sidebar](https://www.figma.com/design/QCN6VVg3RJ1QcVu9jb6LkY?node-id=63-143) shows About Prism3D (About Filament in standalone Filament) with the GitHub icon on its right, then Help, then [Automations](https://www.figma.com/design/MAiRrfrQp2MLPBEcNGhAsO?node-id=3-818) for Admins, then Settings, then [Sign out](https://www.figma.com/design/QCN6VVg3RJ1QcVu9jb6LkY?node-id=60-208), then the [theme](https://www.figma.com/design/QCN6VVg3RJ1QcVu9jb6LkY?node-id=60-205). The About row is 44px high, with a 2px gap before the 40px Help row. To reach Help, Automations, Settings, Sign out or the theme from the rail, expand it first.
 
@@ -37,15 +42,24 @@ A design that stays open while the person is in another destination has [one lin
 
 **[Printers](https://www.figma.com/design/QCN6VVg3RJ1QcVu9jb6LkY?node-id=63-733)**, **[Filament](https://www.figma.com/design/QCN6VVg3RJ1QcVu9jb6LkY?node-id=63-1155)** and **Workspace** are disclosures, not links. Printers lists All printers, Print queue, Maintenance, Parts & supplies and Timelapses. Filament lists My spools, Catalog and Places. Pages do not repeat these links; keep buttons that act, such as Add printer, on the page. In the expanded sidebar and the icon rail, briefly hovering over a group previews its links. Moving to another group keeps the preview, so rows do not move under the pointer. Leaving the groups closes every preview after a short grace period; a focused link stays visible until focus leaves. Clicking or opening with the keyboard keeps a group open without waiting, even when another group opens. On navigation, open the group containing the new page and close the others. In the [rail](https://www.figma.com/design/QCN6VVg3RJ1QcVu9jb6LkY?node-id=63-246), only one list is open at a time. Activate the icon to pin it until opening another group, activating the icon again, clicking outside, pressing Escape or choosing a destination. In the [phone menu](https://www.figma.com/design/BpIQNcPHnKLVqNVuayhFCG?node-id=12-2896), tap the row. Group rows have no chevrons. Only the child links navigate or check for unsaved work. Tab reaches the links; Escape or Left closes the group and returns focus. Use 44px targets and keep the focused link visible in short windows. Mark the current destination, not the disclosure or the session return link. Phone menus omit editors; every layout omits unavailable destinations.
 
-Sign out and the theme belong to the shell, not to Settings. Keep the shell and its sidebar off the sign-in screen. Sign out posts to `/logout`; omit it under Home Assistant ingress. Both roles can change the theme using a labelled group of three choices: Light (sun), Dark (moon) and System (monitor). Tab order after Settings is Sign out, the theme, then the width button. When either is open, the rail shows no selected item. The browser remembers the sidebar width, separately from the profile and fleet layout.
+Sign out and the theme belong to the shell, not to Settings. Keep the shell and its sidebar off the sign-in screen. Sign out posts to `/logout`; omit it under Home Assistant ingress. Tab order after Settings is Sign out, the theme, then the width button. The browser remembers the sidebar width, separately from the profile and fleet layout.
 
-[About Prism3D](https://www.figma.com/design/QCN6VVg3RJ1QcVu9jb6LkY?node-id=63-487) is a disclosure in the expanded sidebar, not a dialog. The panel opens above the footer divider and keeps focus on the About button. Tab moves through the links and Close, then to the GitHub icon, Help, Settings, and the width button. Escape within the disclosure or activating Close returns focus to About. Report an issue opens the GitHub issue chooser without workshop details; License opens the repository's AGPL-3.0-or-later license. Show the installed version or build only when known. A [published build](https://www.figma.com/design/QCN6VVg3RJ1QcVu9jb6LkY?node-id=63-605) adds Release notes, linking to its GitHub release or the releases list if the tag is unknown. All About links open in new tabs. There is no update check.
+Both roles can change the [theme](https://www.figma.com/design/QCN6VVg3RJ1QcVu9jb6LkY?node-id=60-205).
+In the expanded sidebar and phone menu, use a single row of icon-only native radios labelled
+**Theme**. Show each choice's accessible name on hover and keyboard focus: Light (sun), Dark
+(moon) and System (monitor). Tab stops once, the arrow keys change the selection and a 2 px
+accent ring follows focus. Place the 116 × 28 px group 8 px from the start of a 32 px row.
+Use `bg` with a 1 px `line` border. Each segment is 36 × 24 px. Give the selected one a
+`surface` background, a 1 px `field` border and an `ink` icon. Use `muted` for the other
+icons. In both layouts, draw the Automations bolt with the same stroke as Settings and no fill.
+
+[About Prism3D](https://www.figma.com/design/QCN6VVg3RJ1QcVu9jb6LkY?node-id=63-487) is a disclosure in the expanded sidebar, not a dialog. The panel opens above the footer divider and keeps focus on the About button. Tab moves through the links and Close, then to the GitHub icon and the rest of the footer in order. Escape within the disclosure or activating Close returns focus to About. Report an issue opens the GitHub issue chooser without workshop details; License opens the repository's AGPL-3.0-or-later license. Show the installed version or build only when known. A [published build](https://www.figma.com/design/QCN6VVg3RJ1QcVu9jb6LkY?node-id=63-605) adds Release notes, linking to its GitHub release or the releases list if the tag is unknown. All About links open in new tabs. There is no update check.
 
 In the expanded sidebar, Help uses the same idle and current styles as Settings. About's label
 and icon are muted when closed and use the active text color while the panel is open.
 Opening About does not change which page is selected.
 
-On narrow screens, the header stays in view and opens the [Workshop menu](https://www.figma.com/design/MMXkQPgyoyGtva2IuSgU4s?node-id=4-2161). It lists Automations, Settings and then Help after the primary destinations, then [Sign out and the theme](https://www.figma.com/design/QCN6VVg3RJ1QcVu9jb6LkY?node-id=63-1911) under the same rules as the sidebar, without About, GitHub or the prototype theme or scenario controls. Choosing a theme leaves the menu open. Only Admins see Automations. Users and Admins can open Help and Settings. Choosing a destination, tapping outside or pressing Escape closes the menu. If dismissal would hide the focused link, focus returns to the menu button.
+On narrow screens, the header stays in view and opens the [Workshop menu](https://www.figma.com/design/QCN6VVg3RJ1QcVu9jb6LkY?node-id=63-875). It lists Automations, Settings and then Help after the primary destinations, then Sign out and the theme under the same rules as the sidebar, without About, GitHub or the prototype theme or scenario controls. Give each theme choice a tap area at least 44 px high without enlarging the visible control. Choosing a theme leaves the menu open. Only Admins see Automations. Users and Admins can open Help and Settings. Choosing a destination, tapping outside or pressing Escape closes the menu. If dismissal would hide the focused link, focus returns to the menu button.
 
 Every release includes [Help](../adr/0030-help-and-published-docs.md) at `/help`. A bookmark at `/help/{app}/{page}` uses the two parts of a help ID. With no pages installed, show the empty home on [desktop](https://www.figma.com/design/MMXkQPgyoyGtva2IuSgU4s?node-id=4-1092) and [phone](https://www.figma.com/design/MMXkQPgyoyGtva2IuSgU4s?node-id=4-2136), without search, links or an error.
 
@@ -78,6 +92,19 @@ The Snapmaker speaks Moonraker: an address, and an API key only when that printe
 The [Bambu setup and control states](https://www.figma.com/design/ugBMYXIk9L3y9HSLT2YZ9e?node-id=12-2013) distinguish a reported Developer Mode from a working status connection. If it is off or unverified, offer monitoring-only; only unverified offers a separate confirmation that the person checked LAN Only and Developer Mode on the printer. The check does not operate the printer. Bad credentials or no usable status still stop setup. Edit printer is where a person rechecks or chooses monitoring-only. A connection change or a reliable Off report clears manual confirmation; a reliable On report makes controls verified. Changing to a model with different door-sensor support also requires fresh manual confirmation; editing only the name, location or camera does not.
 
 Show the monitoring or manual state on the card and in Compact, with a way to open Edit printer. Cameras can reach it through the full card. Keep readings and their details visible, disable unavailable printer actions, and do not treat a manually enabled connection as verified or use it for automatic commands. A separately configured Home Assistant outlet has its own controls and confirmation.
+
+The [model picker](https://www.figma.com/design/ugBMYXIk9L3y9HSLT2YZ9e?node-id=173-2385) lists the
+hardware catalog's printers that answer the chosen connection, under their brands and then by name. Under a
+name it states only what the catalog does: the build volume or the number of sizes, and the toolheads or
+nozzles when there are several. A list of one brand has no heading, and a long one scrolls. Any other
+Moonraker printer comes last.
+
+Each card and the model picker draw the printer by its
+[illustration](https://www.figma.com/design/ugBMYXIk9L3y9HSLT2YZ9e?node-id=162-9367). Body and accent
+colors come from the bundled hardware catalog, with the workshop's own where it states none; an accent
+too close to its body is drawn in a grey that shows. A toolhead changer's rack has as many places as the
+printer reports, or as its model holds when it reports only one, and leaves one empty. A nozzle changer
+adds two small squares to its two nozzle marks. Illustrations carry no maker's mark.
 
 Power is shown with the printer. The spool is not filed here. The screen does not embed or query the service telemetry store. A person debugging the process uses that store separately.
 

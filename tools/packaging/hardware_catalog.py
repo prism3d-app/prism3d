@@ -1,4 +1,4 @@
-"""Fetch the pinned hardware catalog from GHCR and regenerate Slicer's offline JSON."""
+"""Fetch the pinned hardware catalog from GHCR and regenerate the shared offline JSON."""
 
 import argparse
 import gzip
@@ -9,19 +9,20 @@ import sqlite3
 import zlib
 from collections import defaultdict
 from contextlib import closing
-from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Literal, TypedDict
 
+from tools.packaging.hardware_catalog_facts import Facts, Value, text
+from tools.packaging.hardware_catalog_parts import factory_parts, project_parts
 from tools.process import ROOT, ToolError, exit_status, run
 
 REFERENCE = (
-    "ghcr.io/prism3d-app/hardware-catalog:2026.12.1@"
-    "sha256:1df941ecf0780a0c560ea8cf83fdd30f69f4d1774b3f15a5d2dc3a9c1a3cd48d"
+    "ghcr.io/prism3d-app/hardware-catalog:2027.1.1@"
+    "sha256:c66a85ceca6f5308b2e4567b181c103b777f697cb138b628363237924cc5df37"
 )
 ARTIFACT_TYPE = "application/vnd.prism3d.hardware-catalog.v1"
-OUTPUT = ROOT / "apps/slicer/web/src/physical-target/hardware-catalog.json"
+OUTPUT = ROOT / "shared/web/src/hardware-catalog/data.json"
 ARCHIVE = "catalog.sqlite.gz"
 LAYER_TYPES = {"manifest.json": "application/json", ARCHIVE: "application/vnd.sqlite3+gzip"}
 
@@ -77,12 +78,28 @@ class Volume(TypedDict):
     heightMm: float
 
 
+ToolChanger = Literal["toolhead", "nozzle"]
+
+
+class Colorway(TypedDict):
+    body: str
+    accent: str
+
+
 class Model(TypedDict):
     id: str
     name: str
+    brand: Option
+    localApi: list[str]
+    motion: str | None
+    enclosure: str | None
+    sizes: int
     surfaces: list[Surface]
     nozzles: list[Nozzle]
     volume: Volume | None
+    colorway: Colorway | None
+    toolPositions: int | None
+    toolChanger: ToolChanger | None
 
 
 class Layer(TypedDict):
@@ -166,30 +183,6 @@ def download(work: Path, reference: str) -> tuple[Path, dict[str, object]]:
     return database, {"version": version, "credits": credits}
 
 
-@dataclass(frozen=True)
-class Value:
-    number: float | None
-    number_max: float | None
-    unit: str | None
-    text: str | None
-    conditions: str | None
-
-    def mm(self) -> float | None:
-        if self.number is None or self.number_max is not None or self.conditions or not math.isfinite(self.number):
-            return None
-        if self.unit == "mm":
-            return self.number
-        return self.number / 1000 if self.unit == "um" else None
-
-
-Facts = dict[str, dict[int, Value]]
-
-
-def text(facts: Facts, field: str, item: int = 0) -> str | None:
-    value = facts.get(field, {}).get(item)
-    return value.text if value and not value.conditions else None
-
-
 def surface_finishes(database: sqlite3.Connection) -> dict[str, SurfaceFinish]:
     finishes: dict[str, SurfaceFinish] = {}
     for term_id, term in database.execute("SELECT id, term FROM hardware_terms WHERE vocabulary = 'surfaces'"):
@@ -240,6 +233,39 @@ def volume(facts: Facts) -> Volume | None:
     return {"outlineMm": outline, "keepOutsMm": keep_outs, "heightMm": height_mm}
 
 
+def colorway(facts: Facts) -> Colorway | None:
+    """The first colourway, by id, that states both colours."""
+    for field in sorted(facts):
+        parts = field.split(".")
+        if len(parts) == 3 and parts[0] == "colorways" and parts[2] == "body":
+            body, accent = text(facts, field), text(facts, f"colorways.{parts[1]}.accent")
+            if body and accent:
+                return {"body": body, "accent": accent}
+    return None
+
+
+def tool_positions(facts: Facts) -> int | None:
+    value = facts.get("tools.positions", {}).get(0)
+    count = value.point() if value else None
+    return int(count) if count and count > 0 and count.is_integer() else None
+
+
+def tool_changer(facts: Facts) -> ToolChanger | None:
+    changer = text(facts, "tools.changer")
+    known: tuple[ToolChanger, ...] = ("toolhead", "nozzle")
+    return next((kind for kind in known if kind == changer), None)
+
+
+def local_api(facts: Facts) -> list[str]:
+    """How software on the local network reaches the printer as it ships."""
+    return [value.text for _, value in sorted(facts.get("local_api", {}).items()) if value.text]
+
+
+def brand_names(database: sqlite3.Connection) -> dict[str, str]:
+    rows = database.execute("SELECT id, term FROM hardware_terms WHERE vocabulary = 'brands'")
+    return {term_id: json.loads(term)["name"] for term_id, term in rows}
+
+
 def nozzle_options(part_id: str, name: str, facts: Facts) -> list[Nozzle]:
     options: dict[str, Nozzle] = {}
     for item, value in facts.get("variants.diameter", {}).items():
@@ -262,19 +288,22 @@ def nozzle_options(part_id: str, name: str, facts: Facts) -> list[Nozzle]:
     return list(options.values())
 
 
-def catalog_facts(database: sqlite3.Connection) -> tuple[dict[tuple[str, str], Facts], set[str]]:
+def catalog_facts(database: sqlite3.Connection) -> tuple[dict[tuple[str, str], Facts], dict[str, set[str]]]:
     facts: dict[tuple[str, str], Facts] = defaultdict(dict)
-    variant_volumes = set()
+    variant_volumes: dict[str, set[str]] = defaultdict(set)
     for hardware_id, variant, field, item, *value in database.execute(
         """SELECT hardware_id, variant, field, item, number, number_max, unit, text, conditions
            FROM hardware_values
            WHERE field GLOB 'volume.*'
               OR field GLOB 'sides.[ab].*'
-              OR field IN ('name', 'variants.diameter', 'variants.material', 'variants.flow')"""
+              OR field GLOB 'colorways.*'
+              OR field GLOB 'local_api*'
+              OR field IN ('name', 'tools.positions', 'tools.changer', 'motion', 'capabilities.enclosure.availability')
+              OR field IN ('variants.diameter', 'variants.material', 'variants.flow')"""
     ):
         facts[hardware_id, variant].setdefault(field, {})[item] = Value(*value)
         if variant and field.startswith("volume."):
-            variant_volumes.add(hardware_id)
+            variant_volumes[hardware_id].add(variant)
     return facts, variant_volumes
 
 
@@ -318,15 +347,26 @@ def project(database: sqlite3.Connection) -> list[Model]:
     if database.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
         raise ToolError("Hardware catalog SQLite integrity check failed")
     facts, variant_volumes = catalog_facts(database)
+    brands = brand_names(database)
     models: dict[str, Model] = {
         model_id: {
             "id": model_id,
             "name": name,
+            "brand": {"id": brand_id, "name": brands[brand_id]},
+            "localApi": local_api(facts.get((model_id, ""), {})),
+            "motion": text(facts.get((model_id, ""), {}), "motion"),
+            "enclosure": text(facts.get((model_id, ""), {}), "capabilities.enclosure.availability"),
+            "sizes": len(variant_volumes.get(model_id, ())),
             "surfaces": [],
             "nozzles": [],
             "volume": None if model_id in variant_volumes else volume(facts.get((model_id, ""), {})),
+            "colorway": colorway(facts.get((model_id, ""), {})),
+            "toolPositions": tool_positions(facts.get((model_id, ""), {})),
+            "toolChanger": tool_changer(facts.get((model_id, ""), {})),
         }
-        for model_id, name in database.execute("SELECT id, name FROM hardware WHERE kind = 'printer' ORDER BY id")
+        for model_id, brand_id, name in database.execute(
+            "SELECT id, brand_id, name FROM hardware WHERE kind = 'printer' ORDER BY id"
+        )
     }
     add_parts(database, models, facts)
     for model in models.values():
@@ -340,8 +380,12 @@ def regenerate() -> None:
         try:
             path, release = download(Path(temporary), REFERENCE)
             with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as database:
-                models = project(database)
-            projection = {"version": release["version"], "models": models, "credits": release["credits"]}
+                projection = {
+                    **release,
+                    "models": project(database),
+                    "parts": project_parts(database),
+                    "factoryParts": factory_parts(database),
+                }
             OUTPUT.write_bytes((json.dumps(projection, ensure_ascii=False, indent=2, allow_nan=False) + "\n").encode())
         except (OSError, ValueError, KeyError, TypeError, EOFError, sqlite3.Error, zlib.error) as failure:
             raise ToolError(f"Hardware catalog projection: {failure}") from failure

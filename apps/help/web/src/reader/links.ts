@@ -33,7 +33,10 @@ function resolveHelp(link: HTMLAnchorElement, apps: readonly InstalledApp[], id:
   if (!helpId.test(id)) throw new Error("Invalid Help page");
   if (section !== null && !/^[\p{L}\p{N}-]+$/u.test(section)) throw new Error("Invalid section");
   if (!apps.some((app) => app.help?.ids.includes(id))) return markExit(link, siteOrigin + docsPath(id, section), false);
-  link.className = "link-chip";
+  const parent = link.parentElement;
+  // :only-child would also match a link surrounded by text in a sentence.
+  const row = parent?.matches("p, li") && parent.childNodes.length === 1;
+  link.className = row ? "link link-row" : "link";
   link.href = helpHref(id, section);
 }
 
@@ -55,33 +58,13 @@ function resolveLink(link: HTMLAnchorElement, apps: readonly InstalledApp[]) {
   markExit(link, external, false);
 }
 
-/** Keep sentences intact when moving their destinations into a wrapping row. */
-function groupChips(block: Element) {
-  const links = new Set<ChildNode>(
-    [...block.querySelectorAll("a.link-chip")].filter((link) => link.closest("p, li") === block),
-  );
-  if (links.size < 2) return;
-  const group = document.createElement("span");
-  group.className = "help-link-group";
-  group.setAttribute("role", "group");
-  const onlyLinks = [...block.childNodes].every(
-    (node) => links.has(node) || (node.nodeType === Node.TEXT_NODE && !node.textContent?.trim()),
-  );
-  if (onlyLinks) {
-    group.append(...links);
-    block.replaceChildren(group);
-    return;
-  }
-  for (const link of links) {
-    group.append(link.cloneNode(true));
-    link.replaceWith(...link.childNodes);
-  }
-  if (block.localName === "p") block.after(group);
-  else block.append(group);
-}
-
 export function resolveLinks(fragment: DocumentFragment, apps: readonly InstalledApp[]) {
   for (const link of fragment.querySelectorAll("a")) resolveLink(link, apps);
-  // Tight Markdown lists have no paragraph wrapper.
-  for (const block of fragment.querySelectorAll("p, li")) groupChips(block);
+  for (const list of fragment.querySelectorAll("ul")) {
+    if ([...list.children].every((item) => item.firstElementChild?.matches("a.link-row"))) {
+      list.className = "help-related";
+      // Safari otherwise drops the list semantics along with the markers.
+      list.setAttribute("role", "list");
+    }
+  }
 }

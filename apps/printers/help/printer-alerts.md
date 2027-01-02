@@ -24,8 +24,7 @@ An authorized print photo must belong to the current print. A successful finish 
 
 Turn on **Possible plate obstruction** in **Print events** and save to notify the selected destinations when an eligible plate check finds a possible obstruction. Permission to run a check does not turn on alerts.
 
-- **Manual:** An Admin chooses **Check** on a calibrated shared printer with a supported shared still camera. Opening Plate check or previewing a calibration photo does not send an alert.
-- **Bambu:** An Admin must also turn on automatic checks for the calibrated printer before the job opens. The check runs at the first eligible preparation step at layer zero, after the printer accepts the job. It does not catch up after preparation or a restart.
+Eligible checks are [manual comparisons](help:printers.plate-check#compare-a-new-photo) and [opted-in Bambu preparation checks](help:printers.plate-check#enable-bambu-preparation-checks). Opening Plate check or previewing a calibration photo does not send an alert.
 
 A match, unreliable view or missing frame sends nothing. A recipient with photos enabled on hosted `https://ntfy.sh` may get the exact frame compared, never a reference photo or a later capture. The attachment-link disclosure above applies here too. Other eligible destinations receive text. If the check becomes stale or loses authorization before dispatch, no alert is sent.
 

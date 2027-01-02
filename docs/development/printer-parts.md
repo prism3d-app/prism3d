@@ -1,0 +1,57 @@
+# Individual printer parts
+
+Printers owns individual part records. A part can have an optional hardware catalog
+reference, but its place, purchase and history belong to the workshop, not the
+[hardware catalog](https://github.com/prism3d-app/prism3d-architecture/blob/main/docs/adr/0004-hardware-catalog.md).
+
+The private `/api/printers/parts` routes create and read individual records.
+Counted supplies use `/api/printers/supplies`; their stock adjustments and invoice
+receipts never create individual parts. Maintenance's counted stock use also
+reads supplies. Existing count records and their purchase history are kept in
+the counted store, not converted into individual parts.
+
+Supply list responses include the supported `categories` as `{ id, name }`
+choices. Supply records carry a nullable `category` ID. Category edits use the
+same revision check as other supply details and do not alter stock or its history.
+The `Needs attention` view selects supplies whose on-hand count is at or below
+their recorded reorder level; a missing level does not trigger it.
+
+`POST /api/printers/parts` accepts one draft and an optional quantity and returns
+`{ ids }`. The records and opening history are saved together. Select a shelf or
+Holding when adding several parts; one printer position cannot hold a batch.
+Each new part without an explicit code gets its own generated code. A custom
+part can omit purchase details, use the `other` kind, and record an optional
+`details.added_on` date no later than today's UTC date. That date does not change
+the opening history entry's `logged_at` audit timestamp.
+
+`PUT /api/printers/parts/{id}/catalog` takes the revision last read and a catalog
+entry and size reference, or `null` for both to unlink. The catalog stores the
+published facts, not the workshop record. Printers stores only the association
+and reads the facts from the [bundled browser catalog](../adr/0038-bundled-hardware-catalog.md);
+it does not save a copy of catalog fit, limits or flow. Size identity uses the
+published variant and dimensions rather than its position in a list.
+Linking and unlinking leave the part's custom details and location intact and
+record a history event without changing when the part arrived at that location.
+
+`POST /api/printers/parts/{id}/moves` takes the revision last read and a
+destination: Holding, a named shelf or bin, a named position on a saved printer,
+or retirement. Positions are identified by the printer ID and the exact
+position name after trimming. Describe a different fitting point with a
+different name. Shelves and Holding can hold any number of parts.
+
+A move and its history entry commit together. The list returns a nullable
+`return_shelf` alongside each part and revision for the replacement preview.
+To move to an occupied position, include `replacement: { id, revision }` for
+the fitted part shown in the preview. The server matches that part and revision
+against the position, then returns it to its last shelf or bin, or Holding if
+there is none. Both relocations and history entries commit or roll back together.
+A stale revision returns `part_changed`; an unconfirmed or different occupant
+returns `part_position_occupied` without moving either part.
+
+Retirement frees the position, but the record and its history remain readable.
+Before removing a printer, move any parts still fitted to it. Previous printer
+positions remain in move history even after removal.
+
+Shared stock reads require workshop admission. Changes require the existing
+inventory grant and, for each printer a move touches, that printer's assignment
+grant. These routes record a person's observation; they send no printer commands.

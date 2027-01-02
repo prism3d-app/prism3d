@@ -62,7 +62,7 @@ export function heading(selected: Printer | undefined, addressed: boolean, editi
           @click=${() => actions.show({ kind: "log" })}>‹ ${title}</button>`;
     return logHeading(title, true, undefined, back);
   }
-  const back = addressed ? html`<a class="link-chip" href=${actions.href()}>‹ Maintenance</a>` : nothing;
+  const back = addressed ? html`<a class="link link-row" href=${actions.href()}>‹ Maintenance</a>` : nothing;
   const description = selected
     ? [selected.model, selected.location].filter(Boolean).join(" · ")
     : "What’s due across your printers, and what was done.";

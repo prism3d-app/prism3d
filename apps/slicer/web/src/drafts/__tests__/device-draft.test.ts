@@ -267,6 +267,72 @@ test("a draft with a malformed target cannot replace one with no assigned target
   expect(await store.list(access)).toEqual([draft.info]);
 });
 
+test("drafts retain Global settings separately from plate overrides and refuse malformed replacements", async () => {
+  const { access, draft } = await edited();
+  const key = '["fixture","exact-engine",1]';
+  const globalProcess = { [key]: { walls: 2, support: true, pattern: "grid" } };
+  const document = { ...draft.payload.document, globalProcess };
+  const payload = { ...draft.payload, document };
+  const store = new DraftStore(new IDBFactory(), () => start);
+  expect(await store.put(access, { info: draft.info, payload })).toBe("saved");
+  const invalid = { ...document, globalProcess: { [key]: { walls: Number.NaN } } };
+  const info = { ...draft.info, stamp: "invalid" };
+  expect(await store.put(access, { info, payload: { ...payload, document: invalid } }, draft.info.stamp)).toBe(
+    "unavailable",
+  );
+  const kept = await store.read(access, identity.id);
+  expect(kept?.payload.document.globalProcess).toEqual(globalProcess);
+  expect(kept?.payload.document.plates[0]?.plan?.settings.get(key)?.process).toEqual({ walls: 4 });
+});
+
+test("drafts accept only sparse plain Global records with canonical selections and finite scalar values", async () => {
+  const { draft } = await edited();
+  const valid = (globalProcess: unknown) =>
+    draftPayload({ ...draft.payload, document: { ...draft.payload.document, globalProcess } }, draft.info);
+  const key = '["fixture","build",1]';
+  const process = { walls: 2 };
+  expect(valid(Object.assign(new Map(), { [key]: process }))).toBe(false);
+  for (const id of [
+    "bad",
+    "null",
+    '["fixture","build"]',
+    '["fixture","build",1,2]',
+    '["fixture","build", 1]',
+    '["","build",1]',
+    '["fixture","",1]',
+    '["fixture","build",0]',
+    '["fixture","build",257]',
+    '["fixture","build",1.5]',
+  ]) {
+    expect(valid({ [id]: process })).toBe(false);
+  }
+  for (const row of [null, {}, [], new Map(), new Date(0), new Uint8Array([1]), Object.create(process)]) {
+    expect(valid(row)).toBe(false);
+    expect(valid({ [key]: row })).toBe(false);
+  }
+  for (const walls of [null, undefined, Number.NaN, Infinity, {}, [], 1n]) {
+    expect(valid({ [key]: { walls } })).toBe(false);
+  }
+});
+
+test("Global settings allow 256 selections and one MiB of UTF-8 JSON across the whole record", async () => {
+  const { draft } = await edited();
+  const valid = (globalProcess: unknown) =>
+    draftPayload({ ...draft.payload, document: { ...draft.payload.document, globalProcess } }, draft.info);
+  const selections = Object.fromEntries(
+    Array.from({ length: 256 }, (_, i) => [`["fixture","build",${i + 1}]`, { walls: i }]),
+  );
+  expect(valid(selections)).toBe(true);
+  expect(valid({ ...selections, '["fixture","other",1]': { walls: 1 } })).toBe(false);
+  const withLabel = (label: string) => ({ ...selections, '["fixture","build",1]': { label } });
+  const available = 1_048_576 - JSON.stringify(withLabel("")).length;
+  const label = `é${"x".repeat(available - 2)}`;
+  expect(valid(withLabel(label))).toBe(true);
+  expect(valid(withLabel(`${label}x`))).toBe(false);
+  const shared = { label: "x".repeat(524_288) };
+  expect(valid({ '["fixture","build",1]': shared, '["fixture","build",2]': shared })).toBe(false);
+});
+
 test("the persisted overlay validates profile identities, placements and complete part references", async () => {
   const { draft } = await edited();
   const [plate, second] = draft.payload.document.plates;

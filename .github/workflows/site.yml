@@ -3,6 +3,24 @@ name: Publish release site
 on:
   release:
     types: [published]
+  workflow_dispatch:
+    inputs:
+      site_sha:
+        description: Full reviewed main commit SHA
+        required: true
+        type: string
+      release_tag:
+        description: Current immutable alpha release tag
+        required: true
+        type: string
+      manifest_digest:
+        description: GitHub asset digest of the release.json manifest (sha256:...)
+        required: true
+        type: string
+      deploy:
+        description: Request production approval after building (unchecked only builds)
+        type: boolean
+        default: false
   workflow_call:
     secrets:
       CLOUDFLARE_API_TOKEN:
@@ -11,16 +29,26 @@ on:
 permissions: {}
 
 concurrency:
-  group: prism3d-release-site
+  group: ${{ github.event_name == 'workflow_dispatch' && !inputs.deploy && github.run_id || 'prism3d-release-site' }}
   cancel-in-progress: false
+
+env:
+  # Do not use GitHub's /releases/latest: it excludes prereleases.
+  SITE_BASELINE_QUERY: >-
+    [.[][] | select(.draft == false)] |
+    if any(.[]; .prerelease != true or (.tag_name | test("-alpha\\.[1-9][0-9]*$") | not))
+    then error("Site-only publishing is restricted to pre-beta")
+    else max_by(.published_at) end |
+    select(.immutable == true and .published_at != null) |
+    [.tag_name, (.assets[] | select(.name == "release.json" and .state == "uploaded") | .digest)] | @tsv
 
 jobs:
   build:
     # Only publish.yml calls this workflow on a push, after creating an alpha.
     if: >-
-      github.repository == 'prism3d-app/prism3d' && vars.SITE_PUBLISH == 'true' &&
-      github.ref_type == 'tag' && github.ref_protected &&
-      (github.event_name == 'release' || github.event_name == 'push')
+      github.repository == 'prism3d-app/prism3d' && vars.SITE_PUBLISH == 'true' && github.ref_protected &&
+      ((github.ref_type == 'tag' && (github.event_name == 'release' || github.event_name == 'push')) ||
+      (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'))
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -32,6 +60,7 @@ jobs:
           persist-credentials: false
       - name: Require the original release commit on main
         id: verify
+        if: github.event_name != 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -39,9 +68,39 @@ jobs:
           test "$(git rev-parse "$GITHUB_REF^{commit}")" = "$GITHUB_SHA"
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main
           test "$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = false
+      - name: Verify the reviewed pre-beta correction
+        id: correction
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SITE_SHA: ${{ inputs.site_sha }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          MANIFEST_DIGEST: ${{ inputs.manifest_digest }}
+          SITE_STAGE: ${{ vars.PRISM3D_SITE_STAGE }}
+        run: |
+          if [[ -n "$SITE_STAGE" || "$SITE_SHA" != "$GITHUB_SHA" || "$(git rev-parse HEAD)" != "$SITE_SHA" ||
+                "$(git rev-parse origin/main)" != "$SITE_SHA" ]]; then
+            echo "::error::Dispatch from the exact reviewed main SHA with the public site stage unset."
+            exit 1
+          fi
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-alpha\.[1-9][0-9]*$ ]]
+          [[ "$MANIFEST_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          baseline=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq -er "$SITE_BASELINE_QUERY")
+          if [[ "$baseline" != "$RELEASE_TAG"$'\t'"$MANIFEST_DIGEST" ]]; then
+            echo "::error::The tag and manifest digest do not match the current immutable alpha release."
+            exit 1
+          fi
+          release_sha=$(git rev-parse --verify "refs/tags/$RELEASE_TAG^{commit}")
+          git merge-base --is-ancestor "$release_sha" "$SITE_SHA"
+          git diff --exit-code "$release_sha" "$SITE_SHA" -- \
+            site/install site/src/install.ts site/src/components/ReleaseCode.astro \
+            site/src/release-notes.json site/src/pages/docs/release-notes.astro
+          printf 'Site-only build %s against %s (%s, %s).\n' \
+            "$SITE_SHA" "$RELEASE_TAG" "$release_sha" "$MANIFEST_DIGEST" >> "$GITHUB_STEP_SUMMARY"
       - name: Stage verified product guides for the public beta
         id: guides
-        if: vars.PRISM3D_SITE_STAGE == 'beta'
+        if: github.event_name != 'workflow_dispatch' && vars.PRISM3D_SITE_STAGE == 'beta'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -56,7 +115,7 @@ jobs:
           bun-version: 1.4.4
       - name: Build the public pages without deployment credentials
         env:
-          PRISM3D_SITE_VERSION: ${{ github.ref_name }}
+          PRISM3D_SITE_VERSION: ${{ github.event_name == 'workflow_dispatch' && github.sha || github.ref_name }}
           PRISM3D_SITE_STAGE: ${{ vars.PRISM3D_SITE_STAGE }}
         run: |
           bun install --frozen-lockfile
@@ -73,7 +132,10 @@ jobs:
 
   deploy:
     needs: build
+    if: github.event_name != 'workflow_dispatch' || inputs.deploy
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
     environment: site-production
     steps:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -87,6 +149,22 @@ jobs:
           name: release-site-${{ github.sha }}
           path: ${{ runner.temp }}/pages
           digest-mismatch: error
+      - name: Refuse a superseded site-only build after approval
+        id: recheck
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          MANIFEST_DIGEST: ${{ inputs.manifest_digest }}
+          SITE_STAGE: ${{ vars.PRISM3D_SITE_STAGE }}
+        run: |
+          main_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          baseline=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq -er "$SITE_BASELINE_QUERY")
+          if [[ -n "$SITE_STAGE" || "$main_sha" != "$GITHUB_SHA" || "$baseline" != "$RELEASE_TAG"$'\t'"$MANIFEST_DIGEST" ]]; then
+            echo "::error::Main, the release baseline, or the site stage changed. Review and dispatch a fresh build."
+            exit 1
+          fi
       - name: Deploy only the static output to the production branch
         id: pages
         env:

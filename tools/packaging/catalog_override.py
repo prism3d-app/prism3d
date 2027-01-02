@@ -29,8 +29,8 @@ def pinned_reference(dockerfile: str) -> str:
 
 
 def refused_by_name(log: str, reference: str) -> bool:
-    """Whether the build refused this reference for its schema version, on one line of its log."""
-    return any(f"{reference} is " in line and "this Prism3D reads only version" in line for line in log.splitlines())
+    """Whether the fetcher refused the exact override because its artifact type was incompatible."""
+    return f"unsupported filament catalog type for {reference}:" in log
 
 
 def check() -> None:

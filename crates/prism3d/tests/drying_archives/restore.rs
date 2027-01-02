@@ -134,7 +134,7 @@ async fn image(db: &Database) -> Vec<u8> {
     };
     let capture = owner.grant(key, OwnerAction::Capture);
     let image = owner.port.capture(&capture, key).await.unwrap().image;
-    assert_eq!(image.image.schema_version, SchemaVersion(6));
+    assert_eq!(image.image.schema_version, SchemaVersion(7));
     let open = owner.grant(key, OwnerAction::Open(image));
     let mut reader = owner.port.open_image(&open, key, image).await.unwrap();
     let mut data = Vec::new();

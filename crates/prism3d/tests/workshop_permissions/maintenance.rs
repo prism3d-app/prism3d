@@ -395,7 +395,7 @@ async fn assert_completion_and_undo(user: &Editor<'_>, assigned: Uuid, own_path:
 
 async fn record_stock_use(editor: &Editor<'_>, path: &str, performed_on: &str) -> Uuid {
     let created = editor
-        .request(Method::POST, "parts")
+        .request(Method::POST, "supplies")
         .json(&json!({"name": "Lubricant oil", "unit": "bottle", "on_hand": 2}))
         .send()
         .await
@@ -424,7 +424,7 @@ async fn record_stock_use(editor: &Editor<'_>, path: &str, performed_on: &str) -
 
 async fn on_hand(editor: &Editor<'_>, part: Uuid) -> i64 {
     let response = editor
-        .request(Method::GET, &format!("parts/{part}"))
+        .request(Method::GET, &format!("supplies/{part}"))
         .send()
         .await
         .unwrap();

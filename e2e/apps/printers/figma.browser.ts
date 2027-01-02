@@ -3,9 +3,10 @@ import type { Library } from "../../../apps/printers/web/src/elements/timelapses
 import type { PrusaPrinter } from "../../../apps/printers/web/src/fleet-data/prusa-fleet";
 import { checkComponent, verifyBudget } from "../figma/check";
 import { compare, components } from "../figma/compare";
-import { checkControls, pointerStates } from "../figma/controls";
+import { checkControls, checkTextLink, pointerStates } from "../figma/controls";
 import { measure } from "../figma/measure";
 import { cards, openFleet } from "./figma-fleet";
+import { checkMaintenance } from "./figma-maintenance";
 import { card, printer, workshopApi } from "./workshop-fixture";
 
 const widths = { phone: 390, tablet: 820, desktop: 1280, wide: 1920 };
@@ -273,9 +274,7 @@ test("timelapse printer filters distinguish selected and unselected chips", asyn
   await workshopApi(page, () => []);
   await page.route("**/api/printers/timelapses", (route) => route.fulfill({ json: library }));
   await page.goto("/printers/timelapses");
-  await checkControls(page, "printers-timelapses:breadcrumb", {
-    chip: [page.getByRole("link", { name: "Printers", exact: true })],
-  });
+  await checkTextLink("printers-timelapses", page.getByRole("link", { name: "Printers", exact: true }));
   const filters = page.getByRole("group", { name: "Filter by printer" });
   await checkControls(page, "printers-timelapses", {
     chip: [
@@ -284,5 +283,16 @@ test("timelapse printer filters distinguish selected and unselected chips", asyn
     ],
   });
 });
+
+for (const role of ["user", "admin"] as const) {
+  for (const width of [widths.desktop, widths.phone]) {
+    test(`Maintenance separates secondary actions from links in both groupings for ${role} at ${width}px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await checkMaintenance(page, role, width === widths.phone);
+    });
+  }
+}
 
 test("Printers agrees with the Figma difference budget", verifyBudget);

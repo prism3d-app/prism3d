@@ -40,7 +40,15 @@ shared/                              code more than one app uses
 ```
 
 - An app's server code and web code sit together under its folder. CAD, Help and Settings have screens only. [`cad/`](cad-design-v1.md) is in every release that has Projects.
-- The Slicer app owns the browser editor, [integration tests](orca-browser-proof.md) and [optional server jobs](slicer-jobs.md). [Prism3D Slicer](../adr/0037-slicing-sdk.md) owns the headless SDK, experimental engine builds and qualification. The experimental Rust engine is separate. Its [last in-tree reference](https://github.com/prism3d-app/prism3d/blob/510c9327ee342954547f22f5554b135c7ed1a835/docs/development/slicer-engine.md) documents the original algorithms, fixtures and measurements.
+- The Slicer app owns the [browser editor](3mf-round-trip.md#opening-a-model-in-slicer),
+  [local drafts](3mf-round-trip.md#browser-draft-records), and its own
+  [preference and job database](module-boundary-inventory.md). Projects owns
+  [Library saves](3mf-round-trip.md#preparing-a-library-save) and hosts the
+  [optional server jobs](slicer-jobs.md#release-responsibilities). The editor's
+  [hardware catalog and fit inputs](../../apps/slicer/web/src/physical-target/sources.md)
+  are not live printer state. [Prism3D Slicer](../adr/0037-slicing-sdk.md)
+  owns the headless SDK, engine builds and qualification. The
+  [browser engine proof](orca-browser-proof.md) is test-only.
 - `host/` contains the common host and the release entry points. Only the entry points link the selected backend implementations and register them together ([ADR 0003](../adr/0003-compile-time-crates.md)). Keep domain logic out of that wiring.
 - `observations/service/` owns the installation's [measurement history](../adr/0013-sampled-readings.md) and its migrations. Apps use the contract in `shared/contracts`, not a copy of the storage code.
 - `storage/service/` owns [managed storage](../adr/0029-managed-storage.md). Extract the reusable adapters and registry, not Projects' revision, membership or retention rules.
@@ -82,7 +90,7 @@ Each restructuring issue under [#564](https://github.com/prism3d-app/prism3d/iss
 | Projects pages, elements and Settings contributions | `apps/projects/web` | `@prism3d/projects` |
 | Production's published route | `apps/production/web` | `@prism3d/production` |
 | CAD start screen, editor and session worker | `apps/cad/web` | `@prism3d/cad` |
-| Slicer [device opening page and plate reader](3mf-round-trip.md#opening-a-model-in-slicer) | `apps/slicer/web` | `@prism3d/slicer` |
+| Slicer [device and Library opening, plate editing and toolpath preview](3mf-round-trip.md#opening-a-model-in-slicer) | `apps/slicer/web` | `@prism3d/slicer` |
 | Bundled Help and its home screen | `apps/help/web` | `@prism3d/help` |
 | Settings layout, categories and common sections | `apps/settings/web` | `@prism3d/settings` |
 | Release frame, sign-in, access tracking and manifest assembly | `host/web` | `@prism3d/host` |
@@ -115,7 +123,8 @@ contract. Admission or a decision cached in a stream is not enough.
 | `prism3d_host::pages` | The built shell, page admission and the Settings fallback. |
 | `prism3d_identity::sign_in` | The local host's passkeys, providers, login and profile grants. Handlers use `prism3d_identity::Host`, never printer state. |
 | `printer_service` | Equipment route admission, printer protocols, sessions, cameras, readings and history; catalog enrichment and profile-scoped fleet and camera preferences. |
-| `production-service` | Owner database for grouped plate requests and reservations; the bundled queue reads progress. No printer connections, machine history writes or direct access to Projects storage. |
+| `slicer-service` | Dedicated owner database for personal browser engine preferences and optional job records. Authorizes a result save through Projects; never writes Library tables or connects to printers. |
+| `production-service` | Owner database for grouped plate requests and reservations; the workflow profile exposes read-only progress. No printer connections, machine history writes or direct access to Projects storage. |
 
 Inside `printers`:
 

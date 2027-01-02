@@ -1,0 +1,105 @@
+---
+interface Props {
+  readonly label: string;
+}
+---
+<product-picker>
+  <nav class="product-choices" aria-label={Astro.props.label} data-choices>
+    <slot name="choices" />
+  </nav>
+  <slot />
+</product-picker>
+
+<script>
+  type Choice = { tab: HTMLAnchorElement; panel: HTMLElement };
+
+  function readChoices(picker: HTMLElement, row: HTMLElement) {
+    const panels = new Map(Array.from(picker.querySelectorAll<HTMLElement>(":scope > [data-panel]"), (p) => [p.id, p]));
+    return Array.from(row.querySelectorAll<HTMLAnchorElement>(":scope > a"), (tab) => ({
+      tab,
+      panel: panels.get(tab.hash.slice(1)),
+    })).filter((choice): choice is Choice => choice.panel !== undefined);
+  }
+
+  function nextTab(key: string, current: number, count: number) {
+    switch (key) {
+      case "ArrowLeft": return (current - 1 + count) % count;
+      case "ArrowRight": return (current + 1) % count;
+      case "Home": return 0;
+      case "End": return count - 1;
+      case " ": return current;
+      default: return undefined;
+    }
+  }
+
+  function activate(choices: readonly Choice[], selected: Choice) {
+    for (const { tab, panel } of choices) {
+      const active = tab === selected.tab;
+      tab.setAttribute("aria-selected", String(active));
+      tab.tabIndex = active ? 0 : -1;
+      panel.hidden = !active;
+    }
+  }
+
+  function modified(event: MouseEvent | KeyboardEvent) {
+    return event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
+  }
+
+  function mountTab(choice: Choice, index: number, choices: readonly Choice[]) {
+    const { tab, panel } = choice;
+    tab.id = `${panel.id}-tab`;
+    tab.setAttribute("role", "tab");
+    tab.setAttribute("aria-controls", panel.id);
+    panel.setAttribute("role", "tabpanel");
+    panel.setAttribute("aria-labelledby", tab.id);
+    panel.tabIndex = 0;
+    tab.addEventListener("click", (event) => {
+      if (modified(event)) return;
+      event.preventDefault();
+      activate(choices, choice);
+    });
+    tab.addEventListener("keydown", (event) => {
+      const selected = choices[nextTab(event.key, index, choices.length) ?? -1];
+      if (!selected || modified(event)) return;
+      event.preventDefault();
+      activate(choices, selected);
+      selected.tab.focus();
+      selected.tab.scrollIntoView({ block: "nearest", inline: "nearest" });
+    });
+  }
+
+  function revealTab(row: HTMLElement, selected: HTMLAnchorElement) {
+    // Reveal the card without pulling the page away from its bookmark.
+    const bounds = row.getBoundingClientRect();
+    const tab = selected.getBoundingClientRect();
+    row.scrollLeft += tab.left < bounds.left ? tab.left - bounds.left : Math.max(0, tab.right - bounds.right);
+  }
+
+  function followBookmarks(row: HTMLElement, choices: readonly Choice[], first: Choice) {
+    // Without JavaScript all panels are real, visible destinations.
+    const fragment = () => document.getElementById(location.hash.slice(1));
+    const destination = () => choices.find(({ panel }) => panel.contains(fragment()));
+    const initial = destination() ?? first;
+    activate(choices, initial);
+    revealTab(row, initial.tab);
+    window.addEventListener("hashchange", () => {
+      const selected = destination();
+      if (!selected) return;
+      const wasHidden = selected.panel.hidden;
+      activate(choices, selected);
+      revealTab(row, selected.tab);
+      if (wasHidden) fragment()?.scrollIntoView();
+    });
+  }
+
+  for (const picker of document.querySelectorAll<HTMLElement>("product-picker")) {
+    const row = picker.querySelector<HTMLElement>(":scope > [data-choices]");
+    if (!row) continue;
+    const choices = readChoices(picker, row);
+    const [first] = choices;
+    if (!first || choices.length !== row.children.length) continue;
+    row.setAttribute("role", "tablist");
+    choices.forEach(mountTab);
+    followBookmarks(row, choices, first);
+  }
+</script>

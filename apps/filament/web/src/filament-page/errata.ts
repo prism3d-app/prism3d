@@ -21,7 +21,7 @@ export function marks(notes: readonly Note[] | undefined, scope: string, id: str
         @mouseleave=${(event: Event) => visible(event, false)}
         @focusin=${(event: Event) => visible(event, true)}
         @focusout=${(event: Event) => visible(event, false)}>
-        <a class="link-chip" href=${`#${id}-note-${number}`} aria-describedby=${tip}>${number}</a>
+        <a class="link" href=${`#${id}-note-${number}`} aria-describedby=${tip}>${number}</a>
         <span role="tooltip" id=${tip} class=${`erratum-tip ${scope}-erratum-tip`}>
           <strong class=${`${scope}-erratum-heading`}>Held back: ${stated(erratum, propertyName)}</strong>
           <span>${says(erratum)}${why(erratum)}</span>

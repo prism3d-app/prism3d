@@ -2,6 +2,7 @@ import { html, nothing } from "lit";
 import { type Appearance, readAppearance, saveAppearance } from "../../../../shared/web/src/appearance";
 import { signOutError, submitSignOut } from "../sign-out";
 import { sidebarIcon } from "./icons";
+import type { SidebarTooltips } from "./tooltips";
 
 const themes: readonly { label: string; value: Appearance; icon: string }[] = [
   {
@@ -15,23 +16,28 @@ const themes: readonly { label: string; value: Appearance; icon: string }[] = [
 
 /** The theme belongs to this browser, so anyone who can see the sidebar can change it. Radios sharing
  * a name form one group across the document: give each rendered picker its own name. */
-function themePicker(name: string, chosen: () => void) {
+function themePicker(name: string, tips: SidebarTooltips, chosen: () => void) {
   const current = readAppearance();
   return html`
-    <div class="sidebar-theme" role="radiogroup" aria-label="Theme">
-      ${themes.map(
-        ({ label, value, icon }) => html`
-        <label class="sidebar-theme-option">
-          <input class="sidebar-theme-radio" type="radio" name=${name} .checked=${current === value}
-            @change=${() => {
-              saveAppearance(value);
-              chosen();
-            }} />
-          <span class="sidebar-theme-label">
-            <svg viewBox="0 0 16 16" aria-hidden="true"><path d=${icon}></path></svg>${label}
-          </span>
-        </label>`,
-      )}
+    <div class="sidebar-theme">
+      <div class="sidebar-theme-segments" role="radiogroup" aria-label="Theme">
+        ${themes.map(({ label, value, icon }) => {
+          const id = `${name}-${value}`;
+          return html`
+            <label class="sidebar-theme-option">
+              <input class="sidebar-theme-radio" type="radio" name=${name} aria-label=${label}
+                .checked=${current === value} data-sidebar-tooltip=${id}
+                @pointerenter=${tips.enter} @pointerleave=${tips.leave} @pointerdown=${tips.pointerDown}
+                @focus=${tips.focus} @blur=${tips.blur}
+                @change=${() => {
+                  saveAppearance(value);
+                  chosen();
+                }} />
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d=${icon}></path></svg>
+              ${tips.label(id, label)}
+            </label>`;
+        })}
+      </div>
     </div>`;
 }
 
@@ -47,9 +53,15 @@ function signOut() {
 }
 
 /** The end of the expanded sidebar and of the phone menu, which shows only below the phone width. */
-export function session(place: "menu" | "footer", signedIn: boolean, name: string, chosen: () => void) {
+export function session(
+  place: "menu" | "footer",
+  signedIn: boolean,
+  name: string,
+  tips: SidebarTooltips,
+  chosen: () => void,
+) {
   return html`<div class=${place === "menu" ? "sidebar-session sidebar-menu-only" : "sidebar-session"}>
     ${signedIn ? signOut() : nothing}
-    ${themePicker(name, chosen)}
+    ${themePicker(name, tips, chosen)}
   </div>`;
 }

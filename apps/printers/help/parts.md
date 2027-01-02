@@ -6,12 +6,57 @@ title: Track printer parts and supplies
 Open **Printers → Parts & supplies** in Workshop or standalone Printers. Signed-in Users and Admins
 can update the shared inventory. You don't need a connected printer, an invoice, or a saved store.
 
-## Add a spare or supply
+## Find or move a part
 
-Choose **Add item** and enter a name and how many are on hand. Track spare nozzles, build plates,
-filters, grease, and other things you keep for printer upkeep. Choose a unit you can count, such
-as a tube, pack, kit, or individual nozzle. Don't count both a pack and its contents. Track spools
-in Filament, not here.
+**Parts** shows each individual item, even when two parts have the same name. Open a part to see
+where it is, where it has been, and any recorded fit, code, or purchase details. **Holding** means
+the part isn't assigned to a shelf, bin, or printer.
+
+Choose **Move** to record a different place. If you choose an occupied printer position, check
+where the fitted part will go before confirming. It returns to its last recorded shelf or bin, or
+to Holding if none is recorded. A move records what you did; it does not operate the printer.
+To stop using a part, choose **Retire it**. You can still open the retired part and read its history.
+
+## Add parts from the hardware catalog
+
+Open **Parts → Add part → A part from the catalog**. Search by brand, kind, name, or size.
+Use the **Kind** and **Brand** filters with or without search text. The available brands
+follow the selected kind. Pick **All** to clear either filter, or **It isn’t listed** to add
+a custom part, even when nothing matches.
+If the catalog lists several sizes, choose the one you have. A part with one listed size
+already has that size selected. Enter how many you have: each gets its own record and code,
+with the same per-item purchase details. Leave the shelf or bin blank to put them in **Holding**.
+Purchase information is optional.
+
+The catalog works offline. Its fit, limits, and flow are read-only; if a fact isn't in the catalog,
+Prism3D doesn't guess. Catalog fit doesn't change where a part is recorded or operate a printer.
+
+To associate an existing custom part with the catalog, open its **Details** and choose **Link to
+the catalog**. Linking keeps its name, place, wear, purchase details and earlier history. Use
+**Unlink** to show its custom details again. Both actions are recorded in **History**.
+
+## Add a custom part
+
+Choose **Add part → A custom part**, or choose **It isn’t listed** in the catalog search.
+Enter a name and choose the kind. The kind describes what counts as wear and suggests a
+fitting position when you move the part. Under **Fits**, select exact printer models,
+**Any printer**, or **Not recorded**.
+
+Each part gets its own code and history, even when you add several at once. Leave the shelf
+or bin blank for **Holding**. For a part you printed or made, leave the purchase fields empty.
+If you record an earlier **Added on** date, History shows that date separately from when
+Prism3D recorded the entry.
+
+## Add a supply
+
+Choose **Supplies**, then **Add item** and enter a name and how many are on hand. Track countable supplies such as
+filters, grease, and fasteners. Choose a unit you can count, such as a tube, pack, or kit.
+Don't count both a pack and its contents. Track spools in Filament, not here.
+
+You can choose **Cleaning**, **Lubricants**, **Filters**, **Cables and fasteners**, or **Other**.
+Leave **Category** as **Not recorded** if you don't want to classify the supply. You can change
+or clear the category later with **Edit item** without changing the count. Supplies aren't
+hardware catalog entries.
 
 Add a part number and a shelf or bin if they help someone find the right spare. Under **Fits**, pick
 the exact models you know it fits, or leave it **Not recorded**. Use **Any printer** only when it doesn't
@@ -23,10 +68,11 @@ Open an item and choose **Change count**. Record what arrived, what you took out
 you returned. To reconcile a physical count, choose **Correct** and enter the total you counted.
 Counts can't go below zero. **Recent changes** shows who recorded each change and when.
 
-Set a reorder level and use **Needs reorder** to see items at or below that level. This list does
-not place orders. Only record a receipt once the item is on hand.
+Set a reorder level and use **Needs attention** to see supplies at or below that level. Each is
+marked **Needs reorder**. A supply without a reorder level isn't shown there, even at zero stock.
+This list does not place orders. Only record a receipt once the item is on hand.
 
-## Add parts from an invoice
+## Add supplies from an invoice
 
 Choose **Add from invoice** and select a supported invoice PDF. Review the proposed matches before
 continuing. For a line Prism3D can't match, choose an existing item, create a custom item, or skip

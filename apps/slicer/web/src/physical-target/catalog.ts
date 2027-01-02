@@ -1,4 +1,4 @@
-import data from "./hardware-catalog.json";
+import { hardwareCatalog as data } from "@prism3d/shared/hardware-catalog";
 
 export type PointMm = readonly [x: number, y: number];
 export type PolygonMm = readonly [PointMm, PointMm, PointMm, ...PointMm[]];
@@ -27,6 +27,7 @@ export interface CatalogNozzle extends CatalogOption {
 }
 
 export interface CatalogModel extends CatalogOption {
+  readonly brand: CatalogOption;
   readonly volume: PrintVolume | null;
   readonly surfaces: readonly CatalogSurface[];
   readonly nozzles: readonly CatalogNozzle[];

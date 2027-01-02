@@ -11,10 +11,12 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from tools.packaging import slicer_hardware_catalog as catalog
+from tools.packaging import hardware_catalog as catalog
 
 SCHEMA = """
-    CREATE TABLE hardware (id TEXT PRIMARY KEY, kind TEXT, brand_id TEXT, name TEXT, discontinued INTEGER);
+    CREATE TABLE hardware (
+        id TEXT PRIMARY KEY, kind TEXT, brand_id TEXT DEFAULT 'maker', name TEXT, discontinued INTEGER
+    );
     CREATE TABLE hardware_values (
         hardware_id TEXT, variant TEXT, field TEXT, item INTEGER, number REAL, number_max REAL,
         unit TEXT, text TEXT, conditions TEXT, PRIMARY KEY(hardware_id, variant, field, item)
@@ -26,6 +28,7 @@ SCHEMA = """
     CREATE TABLE hardware_terms (
         vocabulary TEXT, id TEXT, name TEXT, term TEXT, PRIMARY KEY(vocabulary, id)
     );
+    INSERT INTO hardware_terms VALUES ('brands', 'maker', 'Maker', '{"name":"Maker"}');
 """
 
 
@@ -147,6 +150,62 @@ class ProjectSlicerCatalog(unittest.TestCase):
         )
         self.db.execute("DELETE FROM hardware_values WHERE field = 'volume.keep_outs.0.y' AND item = 2")
         self.assertIsNone(self.models()["model-a"]["volume"])
+
+
+class ProjectPrinterAppearance(unittest.TestCase):
+    def setUp(self) -> None:
+        self.db = sqlite3.connect(":memory:")
+        self.addCleanup(self.db.close)
+        self.db.executescript(SCHEMA)
+        self.db.execute("INSERT INTO hardware (id, kind, name) VALUES ('model', 'printer', 'Model')")
+
+    def appearance(self) -> tuple[object, object, object]:
+        (model,) = catalog.project(self.db)
+        return model["colorway"], model["toolPositions"], model["toolChanger"]
+
+    def test_missing_facts_stay_unknown(self) -> None:
+        self.assertEqual(self.appearance(), (None, None, None))
+
+    def test_first_complete_colorway_and_the_base_tools(self) -> None:
+        self.db.executescript("""
+            INSERT INTO hardware_values (hardware_id, variant, field, item, text) VALUES
+                ('model', '', 'colorways.a-partial.body', 0, '#111111'),
+                ('model', '', 'colorways.second.body', 0, '#222222'),
+                ('model', '', 'colorways.second.accent', 0, '#333333'),
+                ('model', '', 'colorways.third.body', 0, '#444444'),
+                ('model', '', 'colorways.third.accent', 0, '#555555'),
+                ('model', '', 'tools.changer', 0, 'toolhead');
+            INSERT INTO hardware_values (hardware_id, variant, field, item, number) VALUES
+                ('model', '', 'tools.positions', 0, 5),
+                ('model', 'small', 'tools.positions', 0, 1);
+        """)
+        self.assertEqual(self.appearance(), ({"body": "#222222", "accent": "#333333"}, 5, "toolhead"))
+
+    def test_the_local_api_enclosure_and_sizes_describe_the_model(self) -> None:
+        self.db.executescript("""
+            INSERT INTO hardware_values (hardware_id, variant, field, item, text) VALUES
+                ('model', '', 'local_api', 0, 'moonraker'),
+                ('model', '', 'motion', 0, 'corexy'),
+                ('model', '', 'capabilities.enclosure.availability', 0, 'stock');
+            INSERT INTO hardware_values (hardware_id, variant, field, item, number, unit) VALUES
+                ('model', 'small', 'volume.height', 0, 100, 'mm'),
+                ('model', 'large', 'volume.height', 0, 200, 'mm'),
+                ('model', 'large', 'volume.outline.polygon.x', 0, 0, 'mm');
+        """)
+        (model,) = catalog.project(self.db)
+        self.assertEqual(
+            (model["brand"], model["localApi"], model["motion"], model["enclosure"], model["sizes"]),
+            ({"id": "maker", "name": "Maker"}, ["moonraker"], "corexy", "stock", 2),
+        )
+
+    def test_an_unknown_changer_or_fractional_count_is_left_out(self) -> None:
+        self.db.executescript("""
+            INSERT INTO hardware_values (hardware_id, variant, field, item, text) VALUES
+                ('model', '', 'tools.changer', 0, 'belt');
+            INSERT INTO hardware_values (hardware_id, variant, field, item, number) VALUES
+                ('model', '', 'tools.positions', 0, 1.5);
+        """)
+        self.assertEqual(self.appearance(), (None, None, None))
 
 
 class ProjectSurfaceFinish(unittest.TestCase):
@@ -326,7 +385,24 @@ class RegenerateSlicerCatalog(unittest.TestCase):
             document = json.loads(generated)
             self.assertEqual(document["version"], "2026.12.1")
             self.assertEqual(
-                document["models"], [{"id": "one", "name": "One", "surfaces": [], "nozzles": [], "volume": None}]
+                document["models"],
+                [
+                    {
+                        "id": "one",
+                        "name": "One",
+                        "brand": {"id": "maker", "name": "Maker"},
+                        "localApi": [],
+                        "motion": None,
+                        "enclosure": None,
+                        "sizes": 0,
+                        "surfaces": [],
+                        "nozzles": [],
+                        "volume": None,
+                        "colorway": None,
+                        "toolPositions": None,
+                        "toolChanger": None,
+                    }
+                ],
             )
             self.assertEqual(
                 document["credits"]["sources"], [{"id": "maker", "name": "Maker", "credit": "Maker credit."}]

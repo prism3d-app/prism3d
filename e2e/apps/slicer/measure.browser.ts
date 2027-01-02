@@ -59,6 +59,7 @@ test.beforeEach(async ({ page }) => {
   await userSession(page);
   await page.goto("/workspace/slicer");
   await page.getByLabel("Device file").setInputFiles({ name: "Ramps.3mf", mimeType: "model/3mf", buffer: plates() });
+  await page.getByRole("button", { name: "Plates & parts" }).click();
   await expect(toggle(page)).toBeEnabled();
   await view(page).getByRole("button", { name: "Views", exact: true }).click();
   await view(page).getByRole("button", { name: "Top", exact: true }).click();

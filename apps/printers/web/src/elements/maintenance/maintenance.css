@@ -108,6 +108,11 @@ printers-maintenance .printers-maintenance-actions {
   align-items: center;
 }
 
+/* The row's 40px target includes the secondary action's border. */
+printers-maintenance .printers-maintenance-row-action {
+  height: var(--space-40);
+}
+
 printers-maintenance .printers-maintenance-entries {
   display: grid;
   gap: var(--space-12);
@@ -241,6 +246,13 @@ printers-maintenance .printers-maintenance-tally {
 @container (max-width: 30rem) {
   printers-maintenance .printers-maintenance-combined {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (width < 720px) {
+  printers-maintenance .printers-maintenance-entry {
+    flex-direction: column;
+    align-items: start;
   }
 }
 

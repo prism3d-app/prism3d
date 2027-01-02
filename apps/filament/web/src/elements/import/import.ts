@@ -100,7 +100,7 @@ class FilamentImport extends LitElement {
       return isIngress()
         ? nothing
         : html`
-      <p role="status" aria-label="Import access required"><a class="link-chip" href=${signInHere()}>Sign in</a> to change filament inventory.</p>`;
+      <p role="status" aria-label="Import access required"><a class="link" href=${signInHere()}>Sign in</a> to change filament inventory.</p>`;
     const { state, notice, file } = this.flow;
     const preview = state.status === "review" ? state.preview : null;
     const back = mySpoolsAddress();

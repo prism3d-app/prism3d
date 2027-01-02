@@ -3,8 +3,9 @@ import type { BrowserSelection } from "@prism3d/shared/runtime";
 import type { ValidationVolume } from "../physical-target/reference-volume";
 import { newId } from "../server/wire";
 import type { EditorDocument, EditorPlateId } from "./editor-document";
-import { emptyPlan, type Plan, selectionKey } from "./editor-plan";
-import { nativeOverrides } from "./part-plan";
+import { emptyPlan, selectionKey } from "./editor-plan";
+import type { ProcessEdit, ProcessProjection } from "./editor-process";
+import type { ProfileEdit } from "./editor-profile";
 import {
   type Input,
   type Issue,
@@ -14,6 +15,7 @@ import {
   type PlateEdits,
   type Projection,
 } from "./plate-input";
+import { knownProfile, native } from "./profile-namespace";
 
 /** A host reference to an exact SDK selection (protocol, distribution, build, target, format and profile pins). */
 export type Selection = BrowserSelection;
@@ -55,19 +57,6 @@ function unsupported(overrides: Overrides, settings: Adapter<unknown>["settings"
   return undefined;
 }
 
-function native(plan: Plan, selection: Selection, source: number | null, plain: boolean): Overrides {
-  const profile = plan.settings.get(selectionKey(selection));
-  return profile
-    ? nativeOverrides(profile, source, plain)
-    : {
-        distributionId: selection.distributionId,
-        machine: {},
-        process: {},
-        local: {},
-        filaments: Array.from({ length: selection.slots }, () => ({})),
-      };
-}
-
 function refused(reason: Refusal["reason"]): Refusal {
   return { status: "refused", reason };
 }
@@ -100,6 +89,17 @@ export class PlatePlans {
     return structuredClone({ revision, selection, edits, overrides });
   }
 
+  namespace(plate: EditorPlateId, selection: Selection) {
+    const entry = this.document.read(plate);
+    if (!entry) return;
+    const key = selectionKey(selection);
+    const known = knownProfile(entry, key);
+    const globalKnown = this.document.globalKnown(key);
+    const global = this.document.globalProcess(key);
+    const overrides = native(entry.plan ?? emptyPlan, selection, entry.sourceNumber, this.document.plainSource);
+    return structuredClone({ known, globalKnown, global, overrides });
+  }
+
   changed(plate: EditorPlateId) {
     return !!this.document.read(plate)?.plan;
   }
@@ -121,15 +121,36 @@ export class PlatePlans {
     return this.document.command({ type: "configure", plate, selection, overrides });
   }
 
-  #candidate(plate: EditorPlateId, adapter: Adapter<unknown>) {
+  /** Keep explicit scopes separate: a read-modify-configure cycle must not pin inherited values. */
+  process(plate: EditorPlateId) {
+    const plan = this.document.read(plate)?.plan;
+    if (!plan?.selection) return;
+    const key = selectionKey(plan.selection);
+    return structuredClone({ global: this.document.globalProcess(key), plate: plan.settings.get(key)?.process ?? {} });
+  }
+
+  stageProcess(edit: ProcessEdit) {
+    const staged = this.document.stageSettings(edit);
+    return typeof staged === "function" ? staged : undefined;
+  }
+
+  stageProfile(edit: ProfileEdit) {
+    return this.document.stageSettings(edit);
+  }
+
+  #candidate(plate: EditorPlateId, adapter: Adapter<unknown>, projection?: ProcessProjection) {
     const untilEdited = this.untilEdited(plate);
     if (!untilEdited) return refused("selection");
     const entry = this.document.read(plate);
-    const plan = entry?.plan;
+    const plan = projection?.plan ?? entry?.plan;
     if (!entry || !plan?.selection || selectionKey(plan.selection) !== selectionKey(adapter.selection))
       return refused("selection");
     if (plan.selection.slots !== plan.edits.materials.length) return refused("material");
-    const overrides = native(plan, plan.selection, entry.sourceNumber, this.document.plainSource);
+    const base = projection?.plate === null ? emptyPlan : plan;
+    const explicit = native(base, plan.selection, entry.sourceNumber, this.document.plainSource, projection?.local);
+    const global = projection?.global ?? this.document.globalProcess(selectionKey(plan.selection));
+    const plateEdits = projection?.plate ?? explicit.process;
+    const overrides = { ...explicit, process: { ...global, ...plateEdits } };
     const at = unsupported(overrides, adapter.settings);
     if (at) return { ...refused("settings"), at };
     return {
@@ -137,12 +158,19 @@ export class PlatePlans {
       selection: plan.selection,
       revision: this.document.revisions.slice(plate),
       edits: plan.edits,
+      plateEdits,
       overrides,
       untilEdited,
     };
   }
 
-  #begin(plate: EditorPlateId, untilEdited: AbortSignal) {
+  #begin(plate: EditorPlateId, untilEdited: AbortSignal, use: "inspect" | "slice") {
+    if (use === "inspect") {
+      // An equal plate override changes the displayed source but not the recipe.
+      const plan = this.document.read(plate)?.plan;
+      const current = () => !untilEdited.aborted && plan === this.document.read(plate)?.plan;
+      return { signal: untilEdited, current };
+    }
     const operation = new AbortController();
     const signal = AbortSignal.any([operation.signal, untilEdited]);
     const current = () => !signal.aborted && this.document.read(plate) !== undefined;
@@ -159,11 +187,26 @@ export class PlatePlans {
   }
 
   async prepare<T>(plate: EditorPlateId, adapter: Adapter<T>, cancel?: AbortSignal) {
-    const candidate = this.#candidate(plate, adapter);
+    return this.#validate(plate, adapter, "slice", cancel);
+  }
+
+  /** Inspect the same snapshot without superseding a running job or a retained result. */
+  async inspect<T>(plate: EditorPlateId, adapter: Adapter<T>, cancel: AbortSignal, projection?: ProcessProjection) {
+    return this.#validate(plate, adapter, "inspect", cancel, projection);
+  }
+
+  async #validate<T>(
+    plate: EditorPlateId,
+    adapter: Adapter<T>,
+    use: "inspect" | "slice",
+    cancel?: AbortSignal,
+    projection?: ProcessProjection,
+  ) {
+    const candidate = this.#candidate(plate, adapter, projection);
     if (candidate.status === "refused") return candidate;
     const { selection, revision, edits, overrides, untilEdited } = candidate;
     const request = { limits: adapter.limits, edits, local: Object.keys(overrides.local) };
-    const { signal, current } = this.#begin(plate, untilEdited);
+    const { signal, current } = this.#begin(plate, untilEdited, use);
     try {
       const input = await this.#input(plate, request, signal, cancel, adapter.volume);
       if (!current()) return refused("stale");
@@ -177,6 +220,7 @@ export class PlatePlans {
         source: this.#source,
         revision,
         selection: Object.freeze({ ...selection }),
+        plateEdits: structuredClone(candidate.plateEdits),
         checked: result.checked,
         current,
         signal,

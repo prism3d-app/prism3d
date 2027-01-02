@@ -357,16 +357,34 @@ fonts; update it with the Playwright version in `e2e/package.json`.
 The [capture suite](../../e2e/site.capture.ts) starts with an empty workshop and the
 sandbox identity provider. Never point it at an existing installation. It uses no live
 printer, account or project. The [product page designs](https://www.figma.com/design/BMOpeFzmFhxUEW9gp2Knns?node-id=1-2)
-use the same pictures before and from the beta. Each has light and dark captures
-from 1066 × 800 desk and 390 × 800 phone viewports. Cards are cropped to their
-content. The clock and displayed spool codes are fixed. Don't illustrate a screen
-that doesn't exist.
+use the same pictures before and from the beta. Printers and Filament have light
+and dark captures from 1066 × 800 desk and 390 × 800 phone viewports. Cards are
+cropped to their content. The clock and displayed spool codes are fixed. CAD and
+Slicer show the editor from a 1440 × 940 desktop viewport in both themes: the
+capture builds and saves a mounting plate in CAD, then opens it from Library and
+arranges four copies in Slicer. Use the desktop capture at phone width too;
+neither editor has a phone layout. Don't illustrate a screen that doesn't exist.
+
+The app story captures use the same simulated printers and inventory. Assign a
+seeded spool to Luna, add maintenance reminders and spare stock, review a synthetic
+invoice with the built-in reader, and fill a shelf in Places. For Library, continue
+the mounting plate workflow from the editor captures: save the prepared 3MF and
+STEP export, then show both files beside the editable CAD history. Take both themes
+from the same authenticated desktop session; scale these images for narrow layouts.
 
 | Capture | Product filename prefix | Desk slot | Phone slot |
 | --- | --- | --- | --- |
 | Printers overview | `printers` | 533 × 400 | 350 × 220 |
 | Atlas job card | `detail` | 219 × 170 | 304 × 150 |
 | Workshop Matte spool group | `spools` | 219 × 170 | 304 × 150 |
+| Mounting plate with its design steps | `cad` | 219 × 170 | Scaled desktop capture |
+| Mounting plates arranged on a build plate | `slicer` | 219 × 170 | Scaled desktop capture |
+| Luna's assigned spool and inventory link | `printer-spool` | App story | Scaled desktop capture |
+| Workshop maintenance overview | `maintenance` | App story | Scaled desktop capture |
+| Spare parts inventory | `parts` | App story | Scaled desktop capture |
+| Filament purchase review | `invoice` | App story | Scaled desktop capture |
+| Filament shelf and its spool locations | `places` | App story | Scaled desktop capture |
+| Mounting plate project files and provenance | `library` | App story | Scaled desktop capture |
 
 The [destination list](../../tools/e2e/screenshots.py) also publishes the same light
 desk job card in Printers Help, the branched revision map in Projects Help and the PDF
@@ -520,7 +538,7 @@ these steps before the first public release:
    `main`, with no Git integration. `main` is the Pages branch label, not a Git push
    trigger. GitHub Actions uploads the build; no manual file upload is needed.
 2. Protect all release tags against untrusted creation, movement and deletion. Create the
-   GitHub environment `site-production`, allow only protected release tags and require a
+   GitHub environment `site-production`, allow only protected release tags by default and require a
    trusted reviewer. Configure `CLOUDFLARE_ACCOUNT_ID` and `PAGES_PROJECT` (`prism3d-live`) as environment
    variables. Store `CLOUDFLARE_API_TOKEN` **only** as a secret of that environment. Limit
    the token to Cloudflare Pages Edit on the target account; grant no DNS or zone access.
@@ -567,24 +585,42 @@ and compares it byte for byte with the approved artifact. It retries HTTP failur
 and oversized responses, including a previous site's HTML fallback. A different build
 attempt or commit fails the check, even if the server answered 200.
 
-#### Site-only corrections (design, not an enabled trigger)
+#### Site-only corrections before beta
 
-Keep corrections separate from publishing. A future manual workflow would be
-restricted to the protected default branch, with `contents: read` only. Require
-a reviewed site commit and the current published release tag and manifest digest.
-Compare the site commit to the last approved site source, allowing site-only
-content corrections and rejecting edits to package inputs, manifests, installation
-commands, release history or workflows. Re-stage the same immutable release
-inventory and reject any changed product references or availability. Identify
-the site by the correction commit, not a new product version.
+Use the manual **Publish release site** trigger on protected `main` to correct
+the pre-beta product pages and public docs without publishing an alpha. Leave
+`PRISM3D_SITE_STAGE` unset. This path cannot launch beta or build public Install
+guides. After a beta or stable release is published, use the release path above.
+The site still requires `SITE_PUBLISH` to be enabled.
 
-Build without deployment credentials. Before promotion, recheck the pinned
-baseline under the same release-site concurrency group, then require the existing
-`site-production` approval, same-run artifact digest, static output and public
-marker checks. If another release has overtaken it, discard the correction and
-rebuild against the new baseline. No tag creation, registry access, release editing,
-package workflow invocation, preview credentials or preview artifact reuse. Until
-the owner authorizes this path, only the existing release triggers may deploy.
+1. Review the exact `main` commit. Supply its full SHA as `site_sha`, the current
+   published alpha as `release_tag`, and its `release.json` asset digest as
+   `manifest_digest`. Read the digest with:
+
+   ```sh
+   gh api "repos/prism3d-app/prism3d/releases/tags/$tag" \
+     --jq '.assets[] | select(.name == "release.json") | .digest'
+   ```
+
+2. Run the workflow with `deploy` unchecked to check and download the candidate
+   without requesting approval. The build compares the Install inputs, release
+   snippet renderer, and public release notes against the immutable release tag.
+   Other `main` changes may be present, but the workflow only builds the static
+   site. The footer and marker identify the site commit, not a new package version.
+3. To enable production promotion, the owner adds exactly the `main` **branch**
+   alongside the `v*` **tag** rule in `site-production`. Keep required reviewers
+   and the environment-only token. Once enabled, dispatch with `deploy` checked.
+   Review that run’s own artifact for the expected images and text, correct
+   pre-beta availability, and claims that do not imply unreleased features ship
+   in the current alpha. Approve that run through `site-production`.
+4. The deployment rechecks the `main` SHA and immutable release baseline after
+   approval, under the same concurrency group as release deployments. If either
+   has moved, review and dispatch a new build. After upload, verify the marker,
+   homepage, and an Install page on the public domain.
+
+This path has no tag, release, package, GHCR, or preview writes. Removing the
+`main` branch rule disables site-only promotion without disabling release
+deployments. Builds do not reuse preview or previous-run artifacts.
 
 For the first approved release, record the tag, SHA, Actions run and previous Pages
 deployment before approving `site-production`. After confirmation, check the public
@@ -783,11 +819,27 @@ Changes confined to workflows, scripts or container builds do not require full l
 - a `just` recipe, a `bun run` script or a `python3 -m tools.` module named in a code span or block does not exist
 - a public justfile recipe is missing from the list under [Local shortcuts](#local-shortcuts)
 
-It prints `path:line: problem` for each. A docs-only pull request runs this check and nothing else.
-Renaming a heading, a recipe or a script therefore means fixing the docs that name it in the same
-pull request.
+It prints `path:line: problem` for each. Renaming a heading, recipe or script
+means fixing its references in the same pull request.
 
-The check reads the checkout only. It does not follow web links, check a path written in backticks
+The PR's [tested-merge selector](../../tools/ci/changes.py) applies the
+[validator input rules](../../tools/ci/check_inputs.py) independently:
+
+| Changed input | Documentation checks selected |
+| --- | --- |
+| Ordinary contributor Markdown, such as `docs/development/*.md` | Markdown (`docs`), not Help or site. Separate gates such as attribution and Semgrep still apply. |
+| An app's `help/` pages or images | Help (`help`) and site (`site`); Markdown pages also select `docs`. A selected app can have additional owner checks. |
+| An app's `web/manifest.json` or a shared Help parser or manifest input | Help and site, along with any applicable app checks. |
+| Site sources and assets under `site/` | Site; Markdown there also selects `docs`. Site-only changes do not select Help. |
+
+`help` runs `bun run check:help`. `site` runs `bun run check:site`,
+`bun run build:site` and `bun test site/__tests__`. Shared inputs can select
+both; for example, shared CSS selects site but not Help, and generated
+`docs/design/tokens.md` also selects the token check. Use
+`python3 -B -m tools.ci.local_plan` to preview the selector against the local
+diff. PR validation does not publish the site.
+
+The Markdown checker reads the checkout only. It does not follow web links, check a path written in backticks
 or run a command, so it cannot tell that a documented command still works. It skips a command that
 holds a placeholder such as `apps/<app>/web`. Write `bunx` for a binary: `bun run` must name a script.
 

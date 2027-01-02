@@ -101,7 +101,7 @@ class FilamentSpoolDetail extends LitElement {
   private back() {
     const printers = capabilities().printers && new URLSearchParams(this.search).get("from") === "printers";
     return printers
-      ? html`<a class="link-chip" href=${appHref("/")}>← Printers</a>`
+      ? html`<a class="link link-row" href=${appHref("/")}>← Printers</a>`
       : link(mySpoolsAddress(), "← My spools");
   }
 

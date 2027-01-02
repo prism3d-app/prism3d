@@ -52,6 +52,7 @@ export async function checkNativeBatch(page: Page, run: (page: Page) => Promise<
   await page.setViewportSize({ width: 1024, height: 720 });
   await page.goto("/workspace/slicer");
   await page.getByLabel("Device file").setInputFiles(design);
+  await page.getByRole("button", { name: "Plates & parts" }).click();
   const jobs: string[] = [];
   for (const plate of [1, 2]) {
     await page.getByRole("button", { name: new RegExp(`^Plate 0${plate}`) }).click();

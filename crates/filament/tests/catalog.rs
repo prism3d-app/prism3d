@@ -1,6 +1,8 @@
 //! The catalog as Prism3D reads it: the test catalog, with the published schema, loaded into
 //! memory and asked with SQL (ADR 0018).
 
+use filament::catalog::Abrasiveness;
+use filament::catalog::AbrasivenessBasis;
 use filament::catalog::Catalog;
 use filament::catalog::CatalogLocale;
 use filament::catalog::Entry;
@@ -44,6 +46,120 @@ fn written(name: &str, schema: &str, rows: &str) -> std::path::PathBuf {
         std::env::temp_dir().join(format!("prism3d-catalog-{name}-{}", std::process::id()));
     test_support::write_catalog(&folder, schema, rows);
     folder
+}
+
+const ABRASIVENESS_ROWS: &str = include_str!("fixtures/color-abrasiveness.sql");
+
+#[test]
+fn reads_the_published_wear_answers_and_their_basis() {
+    let folder = written(
+        "abrasiveness",
+        test_support::CATALOG_SCHEMA,
+        ABRASIVENESS_ROWS,
+    );
+    let catalog = Catalog::open(&folder).expect("readable").expect("catalog");
+    let alias = catalog.abrasiveness("tag-armor").unwrap().unwrap();
+    assert_eq!(alias.color_id, "says-abrasive");
+    assert_eq!(Some(alias.catalog_version.as_str()), catalog.version());
+    assert_eq!(
+        alias.evidence,
+        Some(Abrasiveness {
+            abrasive: true,
+            basis: AbrasivenessBasis::Sourced {
+                source: Source::OpenFilamentDatabase,
+                url: None,
+                quote: None,
+            },
+        }),
+    );
+    assert_eq!(
+        catalog
+            .abrasiveness("says-not-abrasive")
+            .unwrap()
+            .unwrap()
+            .evidence,
+        Some(Abrasiveness {
+            abrasive: false,
+            basis: AbrasivenessBasis::Sourced {
+                source: Source::MakerDataSheet,
+                url: Some("https://example.com/galaxy.pdf".into()),
+                quote: Some("Not abrasive to the nozzle".into()),
+            },
+        }),
+    );
+    for (id, abrasive) in [
+        ("expected-fiber", true),
+        ("expected-stone", true),
+        ("expected-wood", true),
+        ("expected-metal", true),
+        ("expected-glow", true),
+        ("expected-not", false),
+        ("turned-off", false),
+    ] {
+        assert_eq!(
+            catalog.abrasiveness(id).unwrap().unwrap().evidence,
+            Some(Abrasiveness {
+                abrasive,
+                basis: AbrasivenessBasis::Rule {
+                    rule: "abrasiveness/1".into()
+                },
+            }),
+            "{id}",
+        );
+    }
+    for id in [
+        "unknown-look",
+        "unknown-name",
+        "unknown-matte",
+        "unknown-nylon",
+        "unknown-base",
+        "unknown-disagree",
+        "unknown-which-product",
+    ] {
+        assert_eq!(
+            catalog.abrasiveness(id).unwrap().unwrap().evidence,
+            None,
+            "{id}"
+        );
+    }
+    assert!(catalog.abrasiveness("missing").unwrap().is_none());
+    assert!(
+        Catalog::empty()
+            .abrasiveness("says-abrasive")
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[test]
+fn malformed_provenance_is_not_an_unknown_or_negative_answer() {
+    let rows = format!(
+        "{ABRASIVENESS_ROWS}
+         UPDATE color_abrasiveness SET source = 'maker' WHERE color_id = 'says-abrasive';
+         UPDATE color_abrasiveness SET rule = 'unversioned' WHERE color_id = 'expected-not';
+         UPDATE color_abrasiveness SET rule = 'abrasiveness/2' WHERE color_id = 'expected-fiber';"
+    );
+    let folder = written("invalid-abrasiveness", test_support::CATALOG_SCHEMA, &rows);
+    let catalog = Catalog::open(&folder).expect("readable").expect("catalog");
+    for id in ["says-abrasive", "expected-not"] {
+        assert!(
+            matches!(catalog.abrasiveness(id), Err(Error::Failed(_))),
+            "{id}"
+        );
+    }
+    assert_eq!(
+        catalog
+            .abrasiveness("expected-fiber")
+            .unwrap()
+            .unwrap()
+            .evidence,
+        Some(Abrasiveness {
+            abrasive: true,
+            basis: AbrasivenessBasis::Rule {
+                rule: "abrasiveness/2".into()
+            },
+        }),
+    );
 }
 
 #[test]

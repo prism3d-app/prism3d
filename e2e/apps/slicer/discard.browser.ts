@@ -53,6 +53,7 @@ test("discard on a small screen restores a device copy and removes both history 
   const [worker] = page.workers();
   expect(worker).toBeDefined();
 
+  await button(page, "Plates & parts").press("Enter");
   await button(page, "Add plate").press("Enter");
   await undo.press("Control+z");
   await expect(undo).toBeFocused();
@@ -118,6 +119,7 @@ test("discard restores the selected Library revision without another read or a w
   await button(page, "Clip.stl Revision 1").click();
   const identity = page.getByText("Revision fixture / Revision 1", { exact: true });
   await expect(identity).toBeVisible();
+  await button(page, "Plates & parts").press("Enter");
   await button(page, "Add plate").press("Enter");
   const discard = button(page, "Discard changes");
   const dialog = discardDialog(page);

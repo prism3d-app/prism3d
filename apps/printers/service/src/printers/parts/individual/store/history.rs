@@ -1,0 +1,116 @@
+use chrono::{DateTime, Utc};
+use sea_query::{Expr, ExprTrait, Order, Query, SelectStatement};
+use serde::Serialize;
+
+use crate::database::{Pool, Transaction, query_pool, query_tx};
+use crate::error::{ApiResult, internal};
+
+use super::super::input::CatalogChange;
+use super::{Actor, PartId, Place, encode};
+
+const MOVES: &str = "printer_individual_part_moves";
+
+#[derive(Serialize, sqlx::FromRow)]
+pub(super) struct Entry {
+    part_revision: i32,
+    #[sqlx(json(nullable))]
+    previous_place: Option<Place>,
+    #[sqlx(json)]
+    destination: Place,
+    #[sqlx(json)]
+    actor: Actor,
+    logged_at: DateTime<Utc>,
+    #[sqlx(json(nullable))]
+    catalog_change: Option<CatalogChange>,
+}
+
+pub(super) enum Event<'a> {
+    Placed {
+        previous: Option<&'a Place>,
+        destination: &'a Place,
+    },
+    Catalog {
+        place: &'a Place,
+        change: CatalogChange,
+    },
+}
+
+pub(super) async fn read(pool: &Pool, id: PartId, revision: i32) -> ApiResult<Vec<Entry>> {
+    let select = Query::select()
+        .columns([
+            "part_revision",
+            "previous_place",
+            "destination",
+            "actor",
+            "logged_at",
+            "catalog_change",
+        ])
+        .from(MOVES)
+        .and_where(Expr::col("part_id").eq(id.0))
+        // Keep history aligned with the part already read if a newer change commits.
+        .and_where(Expr::col("part_revision").lte(revision))
+        .order_by("part_revision", Order::Desc)
+        .take();
+    query_pool!(pool, select, query_as_with, fetch_all)
+        .map_err(internal("read individual printer part history"))
+}
+
+pub(super) fn return_shelf() -> SelectStatement {
+    Query::select()
+        .expr(Expr::cust("destination ->> 'name'"))
+        .from(MOVES)
+        .and_where(Expr::col("catalog_change").is_null())
+        .and_where(Expr::cust("(destination ->> 'kind')").eq("shelf"))
+        .order_by("part_revision", Order::Desc)
+        .limit(1)
+        .take()
+}
+
+pub(super) async fn return_place(tx: &mut Transaction<'_>, id: PartId) -> ApiResult<Place> {
+    let select = return_shelf()
+        .and_where(Expr::col("part_id").eq(id.0))
+        .take();
+    let shelf = query_tx!(tx, select, query_scalar_with, fetch_optional)
+        .map_err(internal("read individual part return shelf"))?;
+    Ok(shelf.map_or(Place::Holding, |name| Place::Shelf { name }))
+}
+
+pub(super) async fn append(
+    tx: &mut Transaction<'_>,
+    id: PartId,
+    revision: i32,
+    event: Event<'_>,
+    actor: &Actor,
+) -> ApiResult<()> {
+    let (previous, destination, change) = match event {
+        Event::Placed {
+            previous,
+            destination,
+        } => (previous, destination, None),
+        Event::Catalog { place, change } => (Some(place), place, Some(change)),
+    };
+    let insert = Query::insert()
+        .into_table(MOVES)
+        .columns([
+            "part_id",
+            "part_revision",
+            "previous_place",
+            "destination",
+            "actor",
+            "logged_at",
+            "catalog_change",
+        ])
+        .values_panic([
+            id.0.into(),
+            revision.into(),
+            previous.map(encode).transpose()?.into(),
+            encode(destination)?.into(),
+            encode(actor)?.into(),
+            tx.now(),
+            change.map(encode).transpose()?.into(),
+        ])
+        .take();
+    query_tx!(tx, insert, query_with, execute)
+        .map_err(internal("record individual printer part history"))?;
+    Ok(())
+}

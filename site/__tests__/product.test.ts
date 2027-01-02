@@ -18,14 +18,32 @@ function marked(product: DocumentFragment) {
 }
 
 function checkApps(product: DocumentFragment) {
-  const cards = product.querySelectorAll(".apps article");
+  const cards = product.querySelectorAll(".app-tour");
   expect(Array.from(cards, (card) => card.querySelector("h3")?.firstChild?.textContent?.trim())).toEqual([
-    "Filament by Prism3D",
-    "Printers by Prism3D",
-    "Workspace by Prism3D",
     "Prism3D",
+    "Printers by Prism3D",
+    "Filament by Prism3D",
+    "Workspace by Prism3D",
   ]);
+  expect(Array.from(cards, (card) => card.querySelectorAll(".app-story > li").length)).toEqual([3, 3, 3, 3]);
   expect(product.querySelector("#production")?.closest("article")?.id).toBe("prism3d");
+}
+
+function checkJobGuides(product: DocumentFragment) {
+  expect(
+    Array.from(product.querySelectorAll(".jobs article"), (card) => [
+      card.id,
+      card.querySelector("a")?.getAttribute("href"),
+    ]),
+  ).toEqual([
+    ["print", "/docs/printers/monitor/"],
+    ["manage", "/docs/filament/find-spool/"],
+    ["model", "/docs/cad/start-design/"],
+    ["slice", "/docs/slicer/open-model/"],
+    ["library", "/docs/projects/find-project/"],
+    ["automations", undefined],
+    ["marketplace", undefined],
+  ]);
 }
 
 test("the default product marks every job, app and installation without offering installation", () => {
@@ -33,22 +51,31 @@ test("the default product marks every job, app and installation without offering
     process.env["PRISM3D_SITE_STAGE"] === "beta" ? build({ PRISM3D_SITE_STAGE: "pre-beta" }) : join(site, "dist");
   const product = page(directory);
   checkApps(product);
+  checkJobGuides(product);
   expect(marked(product)).toEqual([
     "print",
     "manage",
-    "slice",
     "model",
-    "filament",
-    "printers",
-    "projects",
+    "slice",
+    "library",
+    "automations",
+    "marketplace",
     "prism3d",
     "production",
+    "printers",
+    "filament",
+    "projects",
     "install",
   ]);
   expect(product.querySelectorAll(`a[href="${install}"]`).length).toBe(0);
   expect(product.querySelector("main a")?.getAttribute("href")).toBe("/docs/help/workshop/");
   expect(product.querySelector("header a[href='/developers/']")).not.toBeNull();
   expect(marked(page(directory, install))).toEqual(["home-assistant"]);
+  for (const slug of ["", "filament/", "projects/", "printers/"]) {
+    const entry = page(directory, `${install}${slug}`).querySelector("article");
+    expect(entry).not.toBeNull();
+    expect(entry?.querySelector("pre, a[href*='/releases/download/']")).toBeNull();
+  }
 }, 60_000);
 
 function build(env: Record<string, string>, expectedExitCode = 0) {
@@ -61,15 +88,22 @@ function build(env: Record<string, string>, expectedExitCode = 0) {
   return directory;
 }
 
-test("the beta offers the site's install guide but keeps later features marked", () => {
+test("the beta shows Workshop editors separately from standalone packages and scheduling", () => {
   const directory = build({ PRISM3D_SITE_STAGE: "beta", CF_PAGES: "", PRISM3D_SITE_RELEASED: "true" });
   const product = page(directory);
   expect(product.querySelector(".preview-banner, footer time, footer code")).toBeNull();
   expect(existsSync(join(directory, "_headers"))).toBe(false);
   checkApps(product);
-  expect(marked(product)).toEqual(["slice", "model", "printers", "production"]);
+  checkJobGuides(product);
+  expect(marked(product)).toEqual(["automations", "marketplace", "production", "printers", "projects"]);
   for (const area of ["header", "dialog", ".hero", "#install"]) {
     expect(product.querySelector(`${area} a[href="${install}"]`)).not.toBeNull();
+  }
+  for (const slug of ["projects", "printers"]) {
+    const standalone = page(directory, `${install}${slug}/`).querySelector("article");
+    expect(standalone?.querySelector("p .coming-soon")).not.toBeNull();
+    expect(standalone?.querySelector(`p a[href="${install}"]`)).not.toBeNull();
+    expect(standalone?.querySelector("pre")).toBeNull();
   }
   expect(marked(page(directory, install))).toEqual(["home-assistant"]);
 }, 60_000);

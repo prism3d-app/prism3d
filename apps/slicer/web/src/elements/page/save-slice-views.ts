@@ -75,7 +75,7 @@ export function saveSummary(
 
 function openRevision(page: Document, project: string, revision: string, label: string) {
   const path = `/workspace/library/projects/${encodeURIComponent(project)}#revision-${encodeURIComponent(revision)}`;
-  return html`<a class="link-chip" href=${appHref(path, page)}>${label}</a>`;
+  return html`<a class="link" href=${appHref(path, page)}>${label}</a>`;
 }
 
 export function saveFinished(

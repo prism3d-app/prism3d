@@ -118,7 +118,7 @@ function identity(context: SectionContext, ingress: boolean, localAdmin: boolean
         : html`<section class="settings-page-card" id="people" tabindex="-1" aria-labelledby="settings-your-sign-in-entry">
             <h2 class="settings-page-card-title" id="settings-your-sign-in-entry">Your sign-in</h2>
             <p>Manage your signed-in browsers, passkeys and linked accounts.</p>
-            <a class="link-chip" href="/settings?view=your-sign-in">Manage your sign-in</a>
+            <a class="link" href="/settings?view=your-sign-in">Manage your sign-in</a>
           </section>`
     }
   `;
@@ -159,7 +159,7 @@ function storesBack(context: SectionContext, view: StoreView | undefined) {
   if (!stores) return nothing;
   const list = stores.kind === "list";
   const href = list ? settingsHref(context.ingressPath, "/settings#stores") : storeHref(context.ingressPath, storeList);
-  return html`<a class="link-chip" href=${href}><span aria-hidden="true">‹</span> ${list ? "General" : "Stores"}</a>`;
+  return html`<a class="link" href=${href}><span aria-hidden="true">‹</span> ${list ? "General" : "Stores"}</a>`;
 }
 
 export function settingsHeader(
@@ -175,7 +175,7 @@ export function settingsHeader(
       <div><h1 class="settings-page-title">Settings</h1></div>
       ${
         personal
-          ? html`<a class="link-chip" href=${nested ? "/settings?view=your-sign-in" : "/settings#people"}>
+          ? html`<a class="link" href=${nested ? "/settings?view=your-sign-in" : "/settings#people"}>
               <span aria-hidden="true">‹</span> ${nested ? "Your sign-in" : "General"}</a>`
           : storesBack(context, view)
       }

@@ -11,7 +11,7 @@ As an Admin, open **Printers → Add printer** (**+ Add** on a small screen).
 
 1. Choose the **Printer type** that matches the connection in [Supported printers](help:printers.supported).
 2. Enter a **Printer name** you will recognize in the fleet. If you have several machines of the same model, add a **Location** such as *Workshop* or *Office*.
-3. Enter the connection details for your type below and choose the **Model**. The model sets the picture on the card. Prism3D reads the temperatures and toolheads from the printer.
+3. Enter the connection details for your type below and choose the **Model**. Models are listed by brand, with the build volume where it is known. The model sets the picture on the card. Prism3D reads the temperatures and toolheads from the printer.
 
 ### Klipper / Moonraker
 

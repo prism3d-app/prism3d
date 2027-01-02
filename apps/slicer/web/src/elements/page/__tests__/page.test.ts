@@ -634,7 +634,7 @@ test("a held Library model asks to reopen the exact revision after access is rev
     notes: 0,
   } as const;
   worker.finish(result);
-  await screen.findByRole("region", { name: "Plates and parts" });
+  await screen.findByRole("region", { name: "Setup" });
   const previous = worker;
   page.remove();
   runtime.setSession(null);
@@ -649,7 +649,7 @@ test("a held Library model asks to reopen the exact revision after access is rev
   await waitFor(() => expect(worker).not.toBe(previous));
   expect(worker.message).toMatchObject({ type: "open", name: "Frame.stl" });
   worker.finish(result);
-  await screen.findByRole("region", { name: "Plates and parts" });
+  await screen.findByRole("region", { name: "Setup" });
   expect(reads).toEqual(Array(2).fill("/api/projects/library/bench/revisions/older/original"));
 });
 
@@ -823,6 +823,84 @@ test("a phone bookmark links to installed Library and Help instead of offering a
   }
 });
 
+test("the navigator searches other plates without changing selection and ignores superseded results", async () => {
+  const page = await visit();
+  select(new File([], "Kit.3mf"));
+  worker.finish({
+    status: "ready",
+    format: "3mf",
+    warnings: 0,
+    notes: 0,
+    plates: [
+      { number: 1, name: "Base", items: 0, outside: 0 },
+      { number: 2, name: "Clips", items: 2, outside: 0 },
+    ],
+  });
+  await page.updateComplete;
+  expect(screen.queryByRole("region", { name: "Plates and parts" })).toBeNull();
+  fireEvent.click(button("Plates & parts"));
+  const search = await screen.findByRole("searchbox", { name: "Find a plate or part" });
+  expect(document.activeElement).toBe(search);
+  fireEvent.input(search, { target: { value: "washer" } });
+  const stale = worker.message;
+  fireEvent.input(search, { target: { value: "  BoLT " } });
+  const first = worker.message;
+  if (first?.type !== "items" || stale?.type !== "items") throw new Error("Search did not read the other plate");
+  worker.reply({ type: "items", id: first.id, rows: [{ name: "Nut", index: 0, printable: true }] });
+  await waitFor(() => expect(worker.message).toMatchObject({ type: "items", offset: 1 }));
+  const second = worker.message;
+  if (second?.type !== "items") throw new Error("Missing second page");
+  worker.reply({ type: "items", id: second.id, rows: [{ name: "Bolt", index: 1, printable: true }] });
+  worker.reply({ type: "items", id: stale.id, rows: [] });
+  const clips = await screen.findByRole("button", { name: "Plate 02 Clips" });
+  expect(clips.getAttribute("aria-pressed")).toBe("false");
+  expect(screen.queryByRole("button", { name: "Plate 01 Base" })).toBeNull();
+  fireEvent.click(clips);
+  await page.updateComplete;
+  expect(within(screen.getByRole("list", { name: "Parts on plate 02" })).getAllByRole("listitem")).toHaveLength(1);
+  fireEvent.keyDown(search, { key: "Escape" });
+  await page.updateComplete;
+  expect(document.activeElement).toBe(button("Plates & parts"));
+  expect(screen.getByRole("combobox", { name: "Active plate" })).toHaveProperty("value", "plate2");
+});
+
+test("a failed part search can retry, clear and switch plates without editing", async () => {
+  const page = await visit();
+  select(new File([], "Kit.3mf"));
+  worker.finish({
+    status: "ready",
+    format: "3mf",
+    warnings: 0,
+    notes: 0,
+    plates: [
+      { number: 1, name: "Clips", items: 1, outside: 0 },
+      { number: 2, name: "Base", items: 0, outside: 0 },
+    ],
+  });
+  await page.updateComplete;
+  fireEvent.click(button("Plates & parts"));
+  const search = await screen.findByRole("searchbox");
+  fireEvent.input(search, { target: { value: "base" } });
+  const first = worker.message;
+  if (first?.type !== "items") throw new Error("Missing search request");
+  worker.reply({ type: "items", id: first.id, rows: [] });
+  fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+  const second = worker.message;
+  if (second?.type !== "items" || second.id === first.id) throw new Error("Missing retry");
+  worker.reply({ type: "items", id: second.id, rows: [{ name: "Clip", index: 0, printable: true }] });
+  await waitFor(() => expect(screen.queryAllByRole("alert")).toHaveLength(0));
+  expect((await screen.findByRole("button", { name: "Plate 02 Base" })).getAttribute("aria-pressed")).toBe("false");
+  fireEvent.input(search, { target: { value: "" } });
+  await page.updateComplete;
+  fireEvent.change(screen.getByRole("combobox", { name: "Active plate" }), { target: { value: "plate2" } });
+  await page.updateComplete;
+  expect(button("Plate 02 Base").getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(button("Close"));
+  await page.updateComplete;
+  expect(document.activeElement).toBe(button("Plates & parts"));
+  expect(button("Undo").getAttribute("aria-disabled")).toBe("true");
+});
+
 test("the selected plate and its next page win over a late reply from the first plate", async () => {
   const page = await visit();
   select(new File([], "Kit.3mf"));
@@ -838,6 +916,8 @@ test("the selected plate and its next page win over a late reply from the first 
   });
   await page.updateComplete;
   const initial = worker.message;
+  fireEvent.click(button("Plates & parts"));
+  await page.updateComplete;
   fireEvent.click(button("Plate 02 Clips"));
   const second = worker.message;
   if (initial?.type !== "items" || second?.type !== "items") throw new Error("Missing plate request");
@@ -873,6 +953,7 @@ test("a confirmed move out of a locked plate selects and focuses the newly creat
     id: items.id,
     rows: [{ index: 0, name: "Clip", printable: true, ref: { source: 0, plate: 1, index: 0 } }],
   });
+  fireEvent.click(button("Plates & parts"));
   const actions = await screen.findByRole("button", { name: "Actions for Clip" });
   const plateActions = button("Plate 01 actions");
   const plateMenu = within(stubMenu(plateActions));
@@ -950,7 +1031,7 @@ test("cancelling an unreviewed file leaves a same-name replacement free of its w
   select(new File([], "Kit.3mf"));
   previous.reply({ type: "warnings", id: request.id, rows: [{ kind: "settings", path: "obsolete", key: null }] });
   worker.finish({ status: "ready", format: "3mf", warnings: 0, notes: 0, plates: [plate] });
-  await screen.findByRole("region", { name: "Plates and parts" });
+  await screen.findByRole("region", { name: "Setup" });
   expect(previous.ended).toBe(true);
   expect(screen.queryByRole("region", { name: "Opening with warnings" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Review items" })).toBeNull();
@@ -1021,6 +1102,8 @@ test("continued STEP warnings stay reviewable, with only the affected occurrence
   if (!noteGroup) throw new Error("Missing grouped notes");
   expect(noticeKinds(noteGroup)).toEqual(["step-gaps", "step", "step-lines"]);
   expect(button("Review items")).toBeDefined();
+  fireEvent.click(button("Plates & parts"));
+  await page.updateComplete;
   expect(screen.getAllByRole("button", { name: "Review warnings for Screw" })).toHaveLength(1);
   fireEvent.click(dismiss);
   await page.updateComplete;
@@ -1075,6 +1158,8 @@ test("only the newest selected plate is requested while a preview copy is in fli
     plates: [1, 2, 3].map((number) => ({ number, name: null, items: 0, outside: 0 })),
   });
   await page.updateComplete;
+  fireEvent.click(button("Plates & parts"));
+  await page.updateComplete;
   fireEvent.click(button("Plate 02"));
   fireEvent.click(button("Plate 03"));
   const requests = () => worker.requests.filter((request) => request.type === "preview");
@@ -1120,6 +1205,7 @@ test("fit feedback stays with the current plate and identifies the offending occ
     plates: [1, 2].map((number) => ({ number, name: null, items: 1, outside: 0 })),
   });
   await page.updateComplete;
+  fireEvent.click(button("Plates & parts"));
   const requests = () => worker.requests.filter((request) => request.type === "fit");
   const first = requests()[0];
   const items = worker.requests.find(({ type }) => type === "items");
@@ -1194,19 +1280,22 @@ test("the placed view receives only the selected drawing and panels do not repla
   expect(view.label).toBe("3D plate");
   const original = view.bodies;
 
-  const show = screen.queryByRole("button", { name: "Show settings" });
-  if (show) fireEvent.click(show);
-  await page.updateComplete;
-  const settingsPanel = screen.getByRole("region", { name: "Settings" });
+  const settingsPanel = screen.getByRole("region", { name: "Setup" });
   expect(within(settingsPanel).getByText("Fixture")).toBeDefined();
   fireEvent.keyDown(view, { key: "H", shiftKey: true });
   await page.updateComplete;
   expect(screen.queryByRole("region", { name: "Plates and parts" })).toBeNull();
-  expect(screen.queryByRole("region", { name: "Settings" })).toBeNull();
+  expect(screen.queryByRole("region", { name: "Setup" })).toBeNull();
   fireEvent.keyDown(view, { key: "[" });
   await page.updateComplete;
   expect(screen.getByRole("region", { name: "Plates and parts" })).toBeDefined();
-  expect(document.activeElement).toBe(button("Hide plates"));
+  expect(document.activeElement).toBe(screen.getByRole("searchbox"));
+  fireEvent.click(button("Full"));
+  await page.updateComplete;
+  expect(document.activeElement).toBe(button("Return to model"));
+  fireEvent.click(button("Return to model"));
+  await page.updateComplete;
+  expect(document.activeElement).toBe(button("Standard"));
   expect(view.bodies).toBe(original);
 
   view.dispatchEvent(new CustomEvent("viewport-motion", { bubbles: true, detail: true }));

@@ -1,5 +1,6 @@
 """Exercise site release guards and run the actual steps with local, non-network clients."""
 
+import json
 import os
 import re
 import shutil
@@ -17,18 +18,20 @@ SHELL = ("bash", "--noprofile", "--norc", "-ec")
 
 
 def term_matches(term: str, context: dict[str, str]) -> bool:
-    """The release guards use only simple equalities and boolean fields."""
-    match = re.fullmatch(r"([\w.]+)(?: == '([^']+)')?", term)
+    """The release guards use simple comparisons and boolean fields."""
+    match = re.fullmatch(r"([\w.]+)(?: (==|!=) '([^']+)')?", term)
     if match is None:
         raise AssertionError(term)
-    return context[match[1]] == (match[2] or "true")
+    equal = context[match[1]] == (match[3] or "true")
+    return not equal if match[2] == "!=" else equal
 
 
 def selected(condition: str, context: dict[str, str]) -> bool:
-    return all(
-        any(term_matches(term, context) for term in clause.strip("()").split(" || "))
-        for clause in condition.split(" && ")
-    )
+    condition = re.sub(r"\(([^()]+)\)", lambda m: str(selected(m[1], context)).lower(), condition)
+    if "(" in condition:
+        return selected(condition, context)
+    values = context | {"true": "true", "false": "false"}
+    return any(all(term_matches(term, values) for term in clause.split(" && ")) for clause in condition.split(" || "))
 
 
 class SiteWorkflow(unittest.TestCase):
@@ -41,14 +44,15 @@ class SiteWorkflow(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
 
-    def test_only_opted_in_protected_release_tags_can_build(self) -> None:
-        self.assertEqual(set(self.workflow["on"]), {"release", "workflow_call"})
+    def test_only_opted_in_protected_release_tags_and_manual_main_can_build(self) -> None:
+        self.assertEqual(set(self.workflow["on"]), {"release", "workflow_call", "workflow_dispatch"})
         self.assertEqual(self.workflow["on"]["release"], {"types": ["published"]})
         self.assertEqual(self.alpha["needs"], "prerelease")
         self.assertEqual(self.alpha["uses"], "./.github/workflows/site.yml")
         context = {
             "github.repository": REPOSITORY,
             "github.ref_type": "tag",
+            "github.ref": "refs/tags/v2026.12.0-alpha.2",
             "github.ref_protected": "true",
             "github.event_name": "release",
             "vars.SITE_PUBLISH": "true",
@@ -68,6 +72,30 @@ class SiteWorkflow(unittest.TestCase):
         ):
             with self.subTest(key=key, value=value):
                 self.assertFalse(selected(self.build["if"], context | {key: value}))
+        manual = context | {
+            "github.ref": "refs/heads/main",
+            "github.ref_type": "branch",
+            "github.event_name": "workflow_dispatch",
+        }
+        self.assertTrue(selected(self.build["if"], manual))
+        self.assertFalse(selected(self.build["if"], manual | {"github.ref": "refs/heads/topic"}))
+        self.assertFalse(selected(self.build["if"], context | {"github.event_name": "workflow_dispatch"}))
+        self.assertFalse(selected(self.build["if"], manual | {"github.ref_protected": "false"}))
+        self.assertFalse(selected(self.build["if"], manual | {"github.event_name": "push"}))
+
+    def test_manual_runs_default_to_build_only(self) -> None:
+        inputs = self.workflow["on"]["workflow_dispatch"]["inputs"]
+        self.assertEqual(set(inputs), {"site_sha", "release_tag", "manifest_digest", "deploy"})
+        self.assertTrue(all(inputs[name]["required"] for name in ("site_sha", "release_tag", "manifest_digest")))
+        self.assertEqual(inputs["deploy"]["type"], "boolean")
+        self.assertFalse(inputs["deploy"]["default"])
+        manual = {"github.event_name": "workflow_dispatch", "inputs.deploy": "false"}
+        self.assertFalse(selected(self.deploy["if"], manual))
+        self.assertTrue(selected(self.deploy["if"], manual | {"inputs.deploy": "true"}))
+        self.assertTrue(selected(self.deploy["if"], manual | {"github.event_name": "release"}))
+        concurrency = self.workflow["concurrency"]
+        self.assertIn("&& !inputs.deploy && github.run_id || 'prism3d-release-site'", concurrency["group"])
+        self.assertFalse(concurrency["cancel-in-progress"])
 
     def test_alpha_passes_only_the_named_pages_secret_to_the_protected_deployment(self) -> None:
         token = "CLOUDFLARE_API_TOKEN"
@@ -84,17 +112,24 @@ class SiteWorkflow(unittest.TestCase):
         ]
         self.assertEqual(recipients, [("deploy", "pages", reference)])
 
-    def test_static_build_receives_the_tag_that_passed_verification(self) -> None:
+    def test_static_build_uses_the_correction_sha_or_the_verified_release_tag(self) -> None:
         build = step(self.build, name="Build the public pages without deployment credentials")
         self.assertEqual(
             build.get("env"),
-            {"PRISM3D_SITE_VERSION": "${{ github.ref_name }}", "PRISM3D_SITE_STAGE": "${{ vars.PRISM3D_SITE_STAGE }}"},
+            {
+                "PRISM3D_SITE_VERSION": (
+                    "${{ github.event_name == 'workflow_dispatch' && github.sha || github.ref_name }}"
+                ),
+                "PRISM3D_SITE_STAGE": "${{ vars.PRISM3D_SITE_STAGE }}",
+            },
         )
 
     def test_only_beta_stages_verified_install_inputs_before_the_unprivileged_build(self) -> None:
         guides = step(self.build, step_id="guides")
-        self.assertTrue(selected(guides["if"], {"vars.PRISM3D_SITE_STAGE": "beta"}))
-        self.assertFalse(selected(guides["if"], {"vars.PRISM3D_SITE_STAGE": ""}))
+        beta = {"github.event_name": "release", "vars.PRISM3D_SITE_STAGE": "beta"}
+        self.assertTrue(selected(guides["if"], beta))
+        self.assertFalse(selected(guides["if"], beta | {"vars.PRISM3D_SITE_STAGE": ""}))
+        self.assertFalse(selected(guides["if"], beta | {"github.event_name": "workflow_dispatch"}))
         client = self.root / "python3"
         client.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > args\nexit "$STATUS"\n')
         client.chmod(0o755)
@@ -153,12 +188,111 @@ class SiteWorkflow(unittest.TestCase):
         git("tag", "-f", "v1")
         self.assertNotEqual(verify(other), 0)
 
-    def test_deploy_uses_the_same_runs_static_artifact_without_checkout_or_build_permissions(self) -> None:
+    def correction_env(self) -> dict[str, str]:
+        gh = self.root / "gh"
+        gh.write_text(
+            '#!/bin/sh\ncase "$*" in\n'
+            '  "api --paginate --slurp repos/' + REPOSITORY + '/releases?per_page=100") cat releases.json ;;\n'
+            '  "api repos/' + REPOSITORY + '/git/ref/heads/main --jq .object.sha") echo "$MAIN_SHA" ;;\n'
+            "  *) exit 2 ;;\nesac\n"
+        )
+        gh.chmod(0o755)
+        return {
+            "PATH": f"{self.root}:{os.environ['PATH']}",
+            "GITHUB_REPOSITORY": REPOSITORY,
+            "GITHUB_STEP_SUMMARY": str(self.root / "summary"),
+            "RELEASE_TAG": "v2026.12.0-alpha.2",
+            "MANIFEST_DIGEST": "sha256:" + "1" * 64,
+            "SITE_STAGE": "",
+            "SITE_BASELINE_QUERY": self.workflow["env"]["SITE_BASELINE_QUERY"],
+        }
+
+    def release_listing(self, env: dict[str, str], **overrides: object) -> dict[str, object]:
+        release = {
+            "tag_name": env["RELEASE_TAG"],
+            "draft": False,
+            "prerelease": True,
+            "immutable": True,
+            "published_at": "2026-12-29T00:00:00Z",
+            "assets": [{"name": "release.json", "state": "uploaded", "digest": env["MANIFEST_DIGEST"]}],
+        } | overrides
+        (self.root / "releases.json").write_text(json.dumps([[release]]))
+        return release
+
+    def test_correction_only_builds_current_reviewed_main_with_unchanged_release_inputs(self) -> None:
+        env = self.correction_env()
+        self.release_listing(env)
+
+        def git(*args: str) -> str:
+            return output(["git", *args], cwd=self.root).strip()
+
+        git("init", "-qb", "main")
+        git("config", "user.email", "test@example.com")
+        git("config", "user.name", "Test")
+        git("commit", "--allow-empty", "--no-gpg-sign", "-qm", "Release")
+        git("tag", env["RELEASE_TAG"])
+        product = self.root / "site/src/pages/index.astro"
+        product.parent.mkdir(parents=True)
+        product.write_text("<h1>Workshop</h1>\n")
+        git("add", "site")
+        git("commit", "--no-gpg-sign", "-qm", "Review the product page")
+        git("update-ref", "refs/remotes/origin/main", "HEAD")
+        sha = git("rev-parse", "HEAD")
+        script = step(self.build, step_id="correction")["run"]
+
+        def verify(**overrides: str) -> int:
+            values = env | {"SITE_SHA": sha, "GITHUB_SHA": sha} | overrides
+            return run([*SHELL, script], cwd=self.root, env=values, check=False, capture=True).returncode
+
+        self.assertEqual(verify(), 0)
+        self.assertIn(sha, (self.root / "summary").read_text())
+        for wrong in ({"SITE_SHA": "bad"}, {"SITE_STAGE": "beta"}, {"MANIFEST_DIGEST": "sha256:" + "2" * 64}):
+            with self.subTest(wrong=wrong):
+                self.assertNotEqual(verify(**wrong), 0)
+        notes = self.root / "site/src/release-notes.json"
+        notes.write_text("[]\n")
+        git("add", "site")
+        git("commit", "--no-gpg-sign", "-qm", "Change release notes")
+        git("update-ref", "refs/remotes/origin/main", "HEAD")
+        changed = git("rev-parse", "HEAD")
+        self.assertNotEqual(verify(), 0)  # Main has advanced.
+        self.assertNotEqual(verify(SITE_SHA=changed, GITHUB_SHA=changed), 0)  # Release notes also changed.
+
+    def test_correction_rechecks_main_and_the_release_inventory_after_approval(self) -> None:
+        env = self.correction_env() | {"MAIN_SHA": "a" * 40, "GITHUB_SHA": "a" * 40}
+        script = step(self.deploy, step_id="recheck")
+        pages = step(self.deploy, step_id="pages")
+        self.assertLess(self.deploy["steps"].index(script), self.deploy["steps"].index(pages))
+        self.assertNotIn("CLOUDFLARE_API_TOKEN", script["env"])
+
+        def recheck(**overrides: str) -> int:
+            return run(
+                [*SHELL, script["run"]], cwd=self.root, env=env | overrides, check=False, capture=True
+            ).returncode
+
+        current = self.release_listing(env)
+        self.assertEqual(recheck(), 0)
+        self.assertNotEqual(recheck(MAIN_SHA="b" * 40), 0)
+        self.assertNotEqual(recheck(SITE_STAGE="beta"), 0)
+        invalid_releases: tuple[dict[str, object], ...] = (
+            {"immutable": False},
+            {"draft": True},
+            {"assets": []},
+            {"tag_name": "v2026.12.0-beta.1"},
+        )
+        for invalid in invalid_releases:
+            with self.subTest(invalid=invalid):
+                self.release_listing(env, **invalid)
+                self.assertNotEqual(recheck(), 0)
+        newer = current | {"tag_name": "v2026.12.0-alpha.3", "published_at": "2026-12-30T00:00:00Z"}
+        (self.root / "releases.json").write_text(json.dumps([[newer], [current]]))
+        self.assertNotEqual(recheck(), 0)
+
+    def test_deploy_uses_the_same_runs_static_artifact_without_checkout_or_write_permissions(self) -> None:
         self.assertEqual(self.workflow["permissions"], {})
         self.assertEqual(self.deploy["needs"], "build")
-        self.assertNotIn("if", self.deploy)
         self.assertEqual(self.deploy["environment"], "site-production")
-        self.assertNotIn("permissions", self.deploy)
+        self.assertEqual(self.deploy["permissions"], {"contents": "read"})
         downloaded = [item["with"] for item in self.deploy["steps"] if "path" in item.get("with", {})]
         self.assertEqual(len(downloaded), 1)
         self.assertEqual(downloaded[0]["name"], self.build["steps"][-1]["with"]["name"])

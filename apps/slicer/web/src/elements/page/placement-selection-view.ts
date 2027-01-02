@@ -22,6 +22,7 @@ export function selectionSummary(plate: EditorPlateId | undefined, selected: rea
   const first = selected[0];
   if (!first) return;
   return {
+    part: selected.length === 1 ? first.part : undefined,
     selectionTitle: partName({ name: first.name, index: first.part.index, ref: first.part }),
     selectionCount: selected.length,
     selectionKey: `${plate ?? ""}/${selected.map(({ part }) => partKey(part)).join(",")}`,
@@ -37,7 +38,9 @@ export function placementPanel(
 ) {
   if (!summary && mode !== "select" && hasParts) {
     return html`<div class="slicer-page-placement-overlay">
-      <p class="slicer-page-notice" role="status">Select a part to ${mode}.</p>
+      <p class="slicer-page-notice slicer-page-select-prompt" role="status">Select a part to ${mode}.
+        <button type="button" class="chip" @click=${actions.close}>Done</button>
+      </p>
     </div>`;
   }
   if (!summary || !state) return nothing;

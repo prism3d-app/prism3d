@@ -51,7 +51,7 @@ export function spoolRow(spool: ListedSpool, scope: string) {
       ${
         spool.to_choose
           ? html`<p class=${`${scope}-spool-note`}>
-        ${weight(spool.starting_grams)} · ${stockChange(link(`${href}?choose`, "Choose a match →", { className: `link-chip ${scope}-spool-choose` }))}
+        ${weight(spool.starting_grams)} · ${stockChange(link(`${href}?choose`, "Choose a match →", { className: `link ${scope}-spool-choose` }))}
       </p>`
           : nothing
       }

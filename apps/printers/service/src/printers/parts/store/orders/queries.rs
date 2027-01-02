@@ -8,11 +8,11 @@ use crate::database::{Engine, Pool, Read, Transaction, expressions::lock};
 use crate::database::{query_pool, query_read, query_tx};
 
 use super::super::super::invoice::selection::ReceiptLine;
-use super::super::{Details, PARTS};
+use super::super::{Details, SUPPLIES};
 use super::{Confirmation, Latest, OrderHeader, OrderId, OrderIdentity, OrderLine};
 
-const ORDERS: &str = "printer_part_orders";
-const LINES: &str = "printer_part_order_lines";
+const ORDERS: &str = "printer_supply_orders";
+const LINES: &str = "printer_supply_order_lines";
 
 // Separate advisory namespaces so an ID and an identity cannot lock in reverse order.
 const CONFIRMATION_ID_LOCK: i32 = 0x5061_7274;
@@ -171,10 +171,13 @@ pub(super) async fn open(pool: &Pool) -> sqlx::Result<Vec<OpenRow>> {
                 .map(|column| (ORDERS, column)),
         )
         .columns(["line_index", "item_id", "ordered", "received"].map(|column| (LINES, column)))
-        .column((PARTS, "details"))
+        .column((SUPPLIES, "details"))
         .from(ORDERS)
         .inner_join(LINES, Expr::col((LINES, "order_id")).equals((ORDERS, "id")))
-        .inner_join(PARTS, Expr::col((LINES, "item_id")).equals((PARTS, "id")))
+        .inner_join(
+            SUPPLIES,
+            Expr::col((LINES, "item_id")).equals((SUPPLIES, "id")),
+        )
         .and_where(Expr::exists(outstanding))
         .order_by((ORDERS, "added_on"), Order::Desc)
         .order_by((ORDERS, "id"), Order::Asc)

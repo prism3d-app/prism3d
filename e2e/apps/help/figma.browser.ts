@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { verifyBudget } from "../figma/check";
 import { compare, components } from "../figma/compare";
-import { checkControls, pointerStates } from "../figma/controls";
+import { checkControls, checkTextLink, pointerStates } from "../figma/controls";
 import { measure } from "../figma/measure";
 import { userSession } from "../session";
 
@@ -48,10 +48,10 @@ test("Help article retry matches the Figma primary action", async ({ page }) => 
   });
 });
 
-test("Help article jumps match the unselected Figma Chip", async ({ page }) => {
+test("Help article jumps use the library text link style", async ({ page }) => {
   await page.goto("/help/help/upgrades");
   const jump = page.getByRole("article").getByRole("link", { name: "verify your data and access" });
-  await checkControls(page, "help-article-view", { chip: [jump] });
+  await checkTextLink("help-article-view", jump);
 });
 
 test("equal-valued colors and type shorthands do not stand in for one another", async ({ page }) => {

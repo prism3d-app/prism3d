@@ -303,7 +303,10 @@ impl PlacementCase {
             .await
             .unwrap();
         let receiver = fixture.receiver_with_placement(port.clone(), grant);
-        receiver.catch_up(&fixture.db.pool).await.unwrap();
+        receiver
+            .catch_up(&fixture.db.pool, &super::catalog())
+            .await
+            .unwrap();
         let owner = fixture.owner(Some(Arc::new(receiver)));
         let destination = owner
             .resolve_slot(&caller, &target)

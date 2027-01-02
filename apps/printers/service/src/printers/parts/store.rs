@@ -11,8 +11,8 @@ use super::input::{Adjustment, Details, NewItem, Revision};
 use crate::database::{Pool, Transaction, expressions::lock, query_pool, query_tx};
 use crate::error::{ApiError, ApiResult, internal};
 
-const PARTS: &str = "printer_parts";
-const MOVEMENTS: &str = "printer_part_movements";
+const SUPPLIES: &str = "printer_supplies";
+const MOVEMENTS: &str = "printer_supply_movements";
 const RECENT_MOVEMENTS: u64 = 30;
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -45,7 +45,7 @@ pub(super) struct Detail {
 fn items() -> sea_query::SelectStatement {
     Query::select()
         .columns(["id", "revision", "on_hand", "details"])
-        .from(PARTS)
+        .from(SUPPLIES)
         .take()
 }
 
@@ -59,7 +59,7 @@ pub(super) async fn list(pool: &Pool) -> sqlx::Result<Vec<Item>> {
 pub(super) async fn detail(pool: &Pool, id: Uuid) -> ApiResult<Detail> {
     let select = items().and_where(Expr::col("id").eq(id)).take();
     let item: Item = query_pool!(pool, select, query_as_with, fetch_optional)
-        .map_err(internal("read printer part"))?
+        .map_err(internal("read printer supply"))?
         .ok_or(ApiError::Status(StatusCode::NOT_FOUND))?;
     let select = Query::select()
         .columns([
@@ -72,14 +72,14 @@ pub(super) async fn detail(pool: &Pool, id: Uuid) -> ApiResult<Detail> {
             "note",
         ])
         .from(MOVEMENTS)
-        .and_where(Expr::col("part_id").eq(id))
+        .and_where(Expr::col("supply_id").eq(id))
         // A concurrent adjustment must not show up ahead of the displayed count.
-        .and_where(Expr::col("part_revision").lte(item.revision))
-        .order_by("part_revision", Order::Desc)
+        .and_where(Expr::col("supply_revision").lte(item.revision))
+        .order_by("supply_revision", Order::Desc)
         .limit(RECENT_MOVEMENTS)
         .take();
     let history = query_pool!(pool, select, query_as_with, fetch_all)
-        .map_err(internal("read printer part stock history"))?;
+        .map_err(internal("read printer supply stock history"))?;
     Ok(Detail { item, history })
 }
 
@@ -91,11 +91,11 @@ pub(super) async fn add(
     let id = Uuid::new_v4();
     let details = encode(fields.details)?;
     let insert = Query::insert()
-        .into_table(PARTS)
+        .into_table(SUPPLIES)
         .columns(["id", "revision", "on_hand", "details"])
         .values_panic([id.into(), 1.into(), fields.on_hand.into(), details.into()])
         .take();
-    query_tx!(tx, insert, query_with, execute).map_err(internal("add printer part"))?;
+    query_tx!(tx, insert, query_with, execute).map_err(internal("add printer supply"))?;
     Record {
         id,
         revision: 1,
@@ -115,7 +115,7 @@ pub(super) async fn edit(tx: &mut Transaction<'_>, id: Uuid, fields: Revision) -
     check_revision(revision, fields.revision)?;
     let details = encode(fields.details)?;
     let update = update(id, fields.revision).value("details", details).take();
-    query_tx!(tx, update, query_with, execute).map_err(internal("edit printer part"))?;
+    query_tx!(tx, update, query_with, execute).map_err(internal("edit printer supply"))?;
     Ok(())
 }
 
@@ -149,7 +149,7 @@ async fn apply_adjustment(
 ) -> ApiResult<()> {
     let on_hand = fields.next_count(previous)?;
     let update = update(id, fields.revision).value("on_hand", on_hand).take();
-    query_tx!(tx, update, query_with, execute).map_err(internal("change printer part count"))?;
+    query_tx!(tx, update, query_with, execute).map_err(internal("change printer supply count"))?;
     Record {
         id,
         revision: fields.revision + 1,
@@ -164,18 +164,18 @@ async fn apply_adjustment(
 }
 
 fn encode(details: Details) -> ApiResult<serde_json::Value> {
-    crate::postgres::json(details).map_err(internal("encode printer part details"))
+    crate::postgres::json(details).map_err(internal("encode printer supply details"))
 }
 
 async fn locked_stock(tx: &mut Transaction<'_>, id: Uuid) -> ApiResult<(i32, i32)> {
     let mut select = Query::select()
         .columns(["revision", "on_hand"])
-        .from(PARTS)
+        .from(SUPPLIES)
         .and_where(Expr::col("id").eq(id))
         .take();
     lock(&mut select, tx.engine(), LockType::Update);
     query_tx!(tx, select, query_as_with, fetch_optional)
-        .map_err(internal("lock printer part"))?
+        .map_err(internal("lock printer supply"))?
         .ok_or(ApiError::Status(StatusCode::NOT_FOUND))
 }
 
@@ -188,7 +188,7 @@ fn check_revision(current: i32, expected: i32) -> ApiResult<()> {
 
 fn update(id: Uuid, revision: i32) -> sea_query::UpdateStatement {
     Query::update()
-        .table(PARTS)
+        .table(SUPPLIES)
         .value("revision", revision + 1)
         .and_where(Expr::col("id").eq(id))
         .take()
@@ -210,8 +210,8 @@ impl Record {
             .into_table(MOVEMENTS)
             .columns([
                 "id",
-                "part_id",
-                "part_revision",
+                "supply_id",
+                "supply_revision",
                 "kind",
                 "previous_count",
                 "on_hand",
@@ -232,7 +232,7 @@ impl Record {
             ])
             .take();
         query_tx!(tx, insert, query_with, execute)
-            .map_err(internal("record printer part movement"))?;
+            .map_err(internal("record printer supply movement"))?;
         Ok(())
     }
 }

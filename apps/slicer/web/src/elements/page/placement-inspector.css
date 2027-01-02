@@ -1,17 +1,15 @@
 slicer-page .slicer-page-placement-inspector {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-6);
-  inline-size: min(16rem, 100%);
+  inline-size: min(19.5rem, 100%);
+  overflow: auto;
   padding: var(--space-8) var(--space-10);
   border-radius: var(--radius-lg);
   background: var(--surface);
   color: var(--ink);
   font: var(--type-body);
   pointer-events: auto;
-}
-
-slicer-page .slicer-page-placement-inspector[data-mode="rotate"] {
-  inline-size: min(14rem, 100%);
 }
 
 slicer-page .slicer-page-placement-header {
@@ -22,15 +20,13 @@ slicer-page .slicer-page-placement-header {
 }
 
 slicer-page .slicer-page-placement-title {
+  flex: 1;
+  min-width: 5rem;
   margin: 0;
   font: var(--type-body-strong);
-  overflow-wrap: anywhere;
-}
-
-slicer-page .slicer-page-placement-close {
-  justify-content: center;
-  inline-size: calc(var(--space-32) + var(--space-2));
-  padding-inline: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 slicer-page .slicer-page-placement-axes {

@@ -13,14 +13,10 @@ mod prints;
 
 pub use creation::{NewPrusaLinkSession, SharedCamera};
 
-use axum::Json;
-use axum::Router;
-use axum::extract::Path;
-use axum::extract::State;
-use axum::http::header;
-use axum::http::{HeaderMap, StatusCode};
-use axum::routing::get;
-use axum::routing::post;
+use axum::extract::{Path, State};
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::routing::{get, post};
+use axum::{Json, Router};
 use serde::Deserialize;
 use uuid::Uuid;
 
@@ -44,9 +40,7 @@ use super::store;
 use super::view::PrinterView;
 use super::{Model, NewPrinter, Protocol};
 use crate::app::AppState;
-use crate::error::ApiError;
-use crate::error::ApiResult;
-use crate::error::internal;
+use crate::error::{ApiError, ApiResult, internal};
 
 pub(crate) fn routes(sessions: &super::Sessions) -> Router<AppState> {
     Router::new()
@@ -390,9 +384,13 @@ async fn remove(
             state.sessions.stop(id);
             Err(ApiError::Status(StatusCode::NOT_FOUND))
         }
+        store::Removed::FittedParts => Err(ApiError::CodedConflict {
+            code: "printer_has_fitted_parts",
+            reason: "Move the fitted parts before removing this printer.",
+        }),
     }
 }
 
 async fn printer_models() -> Json<&'static [Model]> {
-    Json(models::MODELS)
+    Json(models::MODELS.as_slice())
 }

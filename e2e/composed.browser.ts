@@ -14,10 +14,12 @@ import { required } from "./required";
 import { destinations, expandGroup, workspaceButton } from "./shell-navigation";
 import { signIn } from "./sign-in";
 import { checkSliceTarget } from "./slice-target";
+import { checkBrowserEngines } from "./slicer-browser-engines";
 import { checkBuildVolume } from "./slicer-build-volume";
 import { openEarlierFromLibrary } from "./slicer-library";
 import { checkSlicerConversion, checkSlicerDeviceSave, checkSlicerLibrarySave } from "./slicer-library-save";
 import { checkPartHistory, checkPlateHistory } from "./slicer-page";
+import { checkPinnedRecovery } from "./slicer-pinned-recovery";
 import { checkBrowserEngineSettings } from "./slicer-settings";
 import { previewDeviceSpeed } from "./slicer-speed";
 import { previewDeviceFilaments, previewEarlierToolpath, previewFromDevice } from "./slicer-toolpath";
@@ -134,6 +136,14 @@ admitted("a visible Machines target is usable for slicing without printer contro
   await checkSliceTarget(page, visitor);
 });
 
+admitted("Workshop loads only explicitly selected browser engines from the installed Slicer", ({ page }) =>
+  checkBrowserEngines(page),
+);
+
+admitted("Workshop restores pinned browser engines and independent edits from an editable Library 3MF", ({ page }) =>
+  checkPinnedRecovery(page),
+);
+
 admitted("the installed Slicer submits only the plate within its selected build volume", ({ page }) =>
   checkBuildVolume(page),
 );
@@ -156,6 +166,7 @@ admitted(
     const unauthenticated = await visitor.request.get("/api/projects/library?extension=3mf,step", { maxRedirects: 0 });
     expect(unauthenticated.status()).toBe(401);
     await openEarlierFromLibrary(page, browserName, info, "small");
+    await page.getByRole("button", { name: "Plates & parts" }).press("Enter");
     await checkPlateHistory(page);
     await checkPartHistory(page);
   },

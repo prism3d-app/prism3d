@@ -1,43 +1,34 @@
 import type { PhysicalTargetSelection } from "../physical-target/selection";
 import { editedMembership, type PartEdit } from "./edited-membership";
 import { type CopyRequest, copyMembership } from "./editor-copy";
-import { EditorHistory, type EditorState, emptyEditorState, type PlateChange } from "./editor-history";
+import {
+  type DocumentSnapshot,
+  EditorHistory,
+  type EditorState,
+  emptyEditorState,
+  type PlateChange,
+  restoredState,
+  snapshotOf,
+} from "./editor-history";
 import { type StagePartMove, stageTransfer } from "./editor-move";
 import type { PlanCopy } from "./editor-part-plans";
-import type { Plan } from "./editor-plan";
 import { type PlateCommand, plateViews, stagePlateCommand, updateMembership } from "./editor-plates";
+import { type ProcessEdit, stageProcessEdit } from "./editor-process";
+import { type ProfileEdit, stageProfileEdit } from "./editor-profile";
 import { EditorRevisions } from "./editor-revisions";
 import { changePartLocks } from "./part-locks";
 import { containsPart, type PartMembership, type PartRef } from "./part-membership";
 import { readPhysicalTarget, samePhysicalTarget } from "./physical-target";
+import { globalKnown, rememberSelection } from "./profile-namespace";
 
 /** Allocated in the document, never read from 3MF or derived from display order. */
 export type EditorPlateId = `plate${number}`;
 
-export interface Plate {
-  readonly id: EditorPlateId;
-  readonly sourceNumber: number | null;
-  readonly name: string | null;
-  readonly locked: boolean;
-  readonly lockedParts: readonly PartRef[];
-  readonly plan: Plan | null;
-  readonly membership: PartMembership;
-}
-
-export interface DocumentSnapshot {
-  readonly plates: readonly Plate[];
-  readonly physicalTarget?: PhysicalTargetSelection;
-  readonly nextPlate: number;
-  readonly nextCopy: number;
-}
+export type { DocumentSnapshot } from "./editor-history";
 
 export type DocumentCommand = PlateCommand | { readonly type: "undo" } | { readonly type: "redo" };
 
-export { MAX_PLATE_NAME } from "./editor-plates";
-
-function restoredState({ plates, physicalTarget }: DocumentSnapshot): EditorState {
-  return { plates, physicalTarget: readPhysicalTarget(physicalTarget) ?? null };
-}
+export { MAX_PLATE_NAME, type Plate } from "./editor-plates";
 
 /** The app owns an ordered overlay on immutable worker source data. One history covers the overlay and plans. */
 export class EditorDocument {
@@ -90,7 +81,7 @@ export class EditorDocument {
     const { plates } = this.#state;
     // Hardware may change slice validation, but the plan and plate-local geometry stay unchanged.
     const affected = plates.map(({ id }) => id);
-    return this.#commit({ plates, physicalTarget }, affected);
+    return this.#commit({ ...this.#state, physicalTarget }, affected);
   };
 
   get history() {
@@ -116,11 +107,23 @@ export class EditorDocument {
   read(id: EditorPlateId) {
     return this.available() ? this.#state.plates.find((plate) => plate.id === id) : undefined;
   }
-
   snapshot(baseline = false): DocumentSnapshot {
-    const { plates, physicalTarget } = baseline ? this.#history.baseline : this.#state;
-    const counters = { nextPlate: this.#nextPlate, nextCopy: this.#nextCopy };
-    return structuredClone({ ...counters, plates, ...(physicalTarget && { physicalTarget }) });
+    return snapshotOf(baseline ? this.#history.baseline : this.#state, this.#nextPlate, this.#nextCopy);
+  }
+  globalKnown = (key: string) => globalKnown(this.#state, key);
+  globalProcess(key: string) {
+    return this.#state.globalProcess[key] ?? {};
+  }
+  stageSettings(edit: ProcessEdit | ProfileEdit) {
+    const stamp = this.#editStamp;
+    if (!this.writable()) return;
+    const change =
+      "mode" in edit ? stageProfileEdit(this.#state, edit, this.#plainBodies) : stageProcessEdit(this.#state, edit);
+    if (!change || typeof change === "string") return change;
+    const commit = () => this.#editStamp === stamp && this.writable() && this.#commit(change.after, change.affected);
+    // Inspection gets copies of the staged scope and its invalidation set, never the history entry.
+    const { projection, affected } = change;
+    return Object.assign(commit, structuredClone({ projection, affected }));
   }
   capture() {
     const stamp = this.#editStamp;
@@ -146,7 +149,9 @@ export class EditorDocument {
       this.#apply(replay.state, replay.affected);
       return true;
     }
-    const change = stagePlateCommand(command, this.#state.plates, `plate${this.#nextPlate}`, this.#plainBodies);
+    const { plates } = this.#state;
+    const before = command.type === "select" ? rememberSelection(plates, command) : plates;
+    const change = stagePlateCommand(command, before, `plate${this.#nextPlate}`, this.#plainBodies);
     if (!change) return false;
     if (command.type === "insert-plate") this.#nextPlate++;
     return this.#commitPlates(change);
@@ -201,7 +206,6 @@ export class EditorDocument {
   beginMove(from: EditorPlateId, part: PartRef): StagePartMove {
     return this.beginTransfer(from, [part], true);
   }
-
   beginTransfer(from: EditorPlateId, parts: readonly PartRef[], manual = false) {
     const stamp = this.#editStamp;
     return stageTransfer(

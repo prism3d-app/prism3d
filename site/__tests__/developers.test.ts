@@ -97,6 +97,18 @@ test("inventory sends the bearer header on both pages and carries the opaque cur
   ]);
 });
 
+test("inventory refusals link to their own public response and show the missing scope for 403", () => {
+  const guide = page("guides/inventory");
+  const reference = page("api/filament/listSpools");
+  for (const status of ["401", "403", "404"]) {
+    const anchor = `response-${status}`;
+    const link = guide.querySelector(`article a[href="/developers/api/filament/listSpools/#${anchor}"]`);
+    expect(link?.textContent).toBe(status);
+    expect(link?.closest("li")?.querySelector("code")?.textContent).toBe(status === "403" ? "spools:read" : undefined);
+    expect(reference.querySelector(`#${anchor} strong`)?.textContent).toBe(status);
+  }
+});
+
 test("Spoolman uses a server request without credentials and JSON-encoded extras in the array", () => {
   const [request, result] = blocks("guides/spoolman");
   expect(request?.split("\n")).toEqual(["GET /spoolman/api/v1/spool HTTP/1.1", "Host: workshop.example"]);

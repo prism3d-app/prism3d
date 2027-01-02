@@ -1,45 +1,21 @@
 import type { SlicePin } from "@prism3d/extensions/slicer";
 import { createClient, type EngineSource, type JobOptions, SliceError } from "@prism3d/slicer-sdk";
-import {
-  type EngineDescription,
-  PlateError,
-  prepareRequest,
-  RecipeError,
-  type ResolvedSelection,
-} from "@prism3d/slicer-sdk/protocol";
+import { type EngineDescription, PlateError, prepareRequest, RecipeError } from "@prism3d/slicer-sdk/protocol";
 import { type Availability, browserPicker } from "../availability/picker";
 import type { EditorPlateId } from "../open/editor-document";
+import { selectionKey } from "../open/editor-plan";
+import type { ProcessProjection } from "../open/editor-process";
 import type { Input, Overrides } from "../open/plate-input";
 import type { PlatePlans, Selection } from "../open/plate-plans";
 import { engineVolume } from "../physical-target/reference-volume";
+import type { ReviewedBindings } from "../settings/intent";
+import { browserReview, localTargets } from "../settings/review";
+import { identify } from "./selection";
 
-async function digest(value: unknown) {
-  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(value)));
-  return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("");
-}
+type ReviewJob = LocalJob & { readonly projection?: ProcessProjection };
 
 function refused<T extends string>(reason: T) {
   return { status: "refused", reason } as const;
-}
-
-// The verifier's combination excludes the build to avoid a circular manifest digest.
-// The editor key must include it: even an adapter-only update invalidates a plate.
-async function identify(selected: ResolvedSelection) {
-  const { build, distribution, profiles, target, format } = selected;
-  if (build.runtime !== "slice-v1") return refused("selection");
-  const pin: SlicePin = {
-    id: build.packageId,
-    version: build.packageVersion,
-    sha256: build.manifestSha256,
-    runtime: build.runtime,
-    adapterSha256: build.adapterSha256,
-    artifactSha256: build.artifactSha256,
-    distributionId: distribution.id,
-    catalogSha256: profiles.catalogSha256,
-    combinationSha256: await digest([distribution, profiles, target, format]),
-  };
-  const selection = { distributionId: distribution.id, key: await digest(selected), slots: profiles.filaments.length };
-  return { status: "ready", pin: Object.freeze(pin), selection: Object.freeze(selection) } as const;
 }
 
 /** Trusted metadata only. Neither the document nor this projection authorizes execution. */
@@ -50,17 +26,26 @@ export async function describeLocal(engine: EngineDescription) {
     const identity = await identify(listed.description.selection);
     if (identity.status === "refused") return identity;
     const { description } = listed;
+    const candidate = (options: LocalJob) => {
+      if (!options.lifetime) return refused("access-lost");
+      const access = AbortSignal.any([options.lifetime, options.cancel]);
+      if (access.aborted) return interrupted(options);
+      const entry = { ...identity, engine: description, access };
+      return restriction(entry, options) ?? entry;
+    };
     return {
       ...identity,
+      settings: structuredClone(description.settings),
+      async review(plans: PlatePlans, plate: EditorPlateId, options: ReviewJob, bindings?: ReviewedBindings) {
+        const entry = candidate(options);
+        if (entry.status === "refused") return entry;
+        if (bindings && selectionKey(bindings.selection) !== selectionKey(identity.selection))
+          return refused("selection");
+        return inspect(plans, plate, entry, options, structuredClone(bindings?.fields ?? []));
+      },
       async slice(plans: PlatePlans, plate: EditorPlateId, options: LocalJob) {
-        const { lifetime, cancel } = options;
-        if (!lifetime) return refused("access-lost");
-        const access = AbortSignal.any([lifetime, cancel]);
-        if (access.aborted) return interrupted(options);
-        const candidate = { ...identity, engine: description, access };
-        const blocked = restriction(candidate, options);
-        if (blocked) return blocked;
-        return execute(plans, plate, candidate, options);
+        const entry = candidate(options);
+        return entry.status === "refused" ? entry : execute(plans, plate, entry, options);
       },
     };
   } catch (error) {
@@ -162,13 +147,41 @@ function adapter({ engine, selection, access }: Candidate, client: Client, timeo
       try {
         const response = await client.request(control, job);
         if (response.op !== "validate") throw new Error("Unexpected SDK operation");
-        const slice = JSON.stringify({ ...request, id: crypto.randomUUID(), op: "slice", recipe: response.recipe });
-        return { status: "ready" as const, checked: { slice, job } };
+        const { settings, recipe } = response;
+        return { status: "ready" as const, checked: { request, recipe, job, settings } };
       } catch (error) {
         return invalidPlate(error);
       }
     },
   };
+}
+
+async function inspect(
+  plans: PlatePlans,
+  plate: EditorPlateId,
+  candidate: Candidate,
+  options: ReviewJob,
+  bindings: ReviewedBindings["fields"],
+) {
+  const { access, engine } = candidate;
+  const client = checkedClient(candidate, options);
+  const local = adapter(candidate, client, options.timeoutMs);
+  const prepared = await plans.inspect(plate, local, access, options.projection);
+  if (access.aborted) return interrupted(options);
+  if (prepared.status === "refused") return client.refusal() ?? prepared;
+  const blocked = restriction(candidate, options);
+  if (blocked) return blocked;
+  const { request, settings, recipe } = prepared.checked;
+  const { current: unchanged, selection } = prepared;
+  const current = () => unchanged() && !access.aborted && !restriction(candidate, options);
+  const context = {
+    settings,
+    overrides: request.overrides,
+    targets: localTargets(request.plate),
+    plateEdits: prepared.plateEdits,
+    local: engine.features.includes("localSettings"),
+  };
+  return { ...browserReview(plate, context, engine.settings, bindings, current), recipe, selection };
 }
 
 function interrupted({ lifetime }: LocalJob) {
@@ -224,7 +237,8 @@ async function execute(plans: PlatePlans, plate: EditorPlateId, candidate: Candi
   const client = checkedClient(candidate, options);
   const prepared = await plans.prepare(plate, adapter(candidate, client, timeoutMs), access);
   if (prepared.status === "refused") return access.aborted ? interrupted(options) : (client.refusal() ?? prepared);
-  const { slice, job } = prepared.checked;
+  const { request, recipe, job } = prepared.checked;
+  const slice = JSON.stringify({ ...request, id: crypto.randomUUID(), op: "slice", recipe });
   try {
     const response = await client.request(slice, onEvent ? { ...job, onEvent } : job);
     return accept(response, { plans, plate, current: prepared.current, signal: job.signal }, options);

@@ -8,6 +8,7 @@ const sections = [
   { anchor: "choose", title: "Choose an installation" },
   { anchor: "access", title: "Set up access" },
   { anchor: "workshop", title: "Add a printer, a spool and a project" },
+  { anchor: "prepare", title: "Work on a design" },
   { anchor: "monitor", title: "Follow a print and protect your work" },
 ];
 ---
@@ -16,10 +17,11 @@ const sections = [
     If you’re joining an existing workshop, ask its Admin for an invite instead of installing a second copy.</p>
 
   <h2 id="choose">Choose an installation</h2>
-  <p>Choose the <a href={install.href}>full Prism3D workshop</a> to use printers, stock and projects together under one sign-in.
-    For stock alone, choose <a href={`${install.href}filament/`}>Filament</a>.
-    For files and revisions, choose <a href={`${install.href}projects/`}>Workspace</a>.
-    Standalone <a href={`${install.href}printers/`}>Printers</a> is coming soon.</p>
+  <p>The <a href={install.href}>full Prism3D Workshop</a> brings printers, stock and projects together under one sign-in.
+    For stock alone, see <a href={`${install.href}filament/`}>Filament by Prism3D</a>.</p>
+  <p><a href={`${install.href}projects/`}>Workspace by Prism3D</a> and <a href={`${install.href}printers/`}>Printers by Prism3D</a>
+    aren’t published as standalone packages yet. Use the full Workshop to monitor printers. When Library is enabled,
+    the Workshop also includes CAD and Slicer.</p>
   <p>{!beta && "Installation guides are coming with the beta. "}
     Separate installations don’t share profiles or data. Once yours is running, follow only the steps for the apps you have.</p>
 
@@ -38,8 +40,15 @@ const sections = [
       Check the destination and open the saved project. Saving a file doesn’t start a print.</li>
   </ol>
 
+  <h2 id="prepare">Work on a design</h2>
+  <p>With Library enabled, try the desktop editors in Workspace. Use <a href={docsPath("cad.start-design")}>CAD</a> to sketch a part
+    and save it as a Library revision. Use <a href={docsPath("slicer.open-model")}>Slicer</a> to arrange parts on a plate
+    or inspect an existing text G-code file. Plate editing doesn’t require a slicing engine or start a print.
+    Open the Help in your installation to check which tools your version includes.</p>
+
   <h2 id="monitor">Follow a print and protect your work</h2>
-  <p>When you have a job running, open the printer card to <a href={docsPath("printers.monitor")}>check progress and temperatures</a>.
+  <p>Start a job from your printer or desktop slicer, then open the printer card to
+    <a href={docsPath("printers.monitor")}>check progress and temperatures</a>.
     If the connection drops, check the machine before repeating any command.</p>
   <p>Before adding more data, plan how you’ll <a href={docsPath("help.backups")}>back up and restore your workshop</a>.
     Open Help inside Prism3D for instructions that match your installation.</p>

@@ -10,6 +10,7 @@ pub mod automations_v1;
 
 /// Filament owns physical inventory, placed spools, accounting and drying.
 pub mod filament {
+    pub mod abrasiveness_v1;
     pub mod completions_v1;
     pub mod drying_v1;
     pub mod ledger_v1;

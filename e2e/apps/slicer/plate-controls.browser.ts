@@ -27,6 +27,7 @@ test("keyboard plate editing preserves the open document across visits", async (
     mimeType: "model/stl",
     buffer: Buffer.from(original),
   });
+  await row(page, "Plates & parts").press("Enter");
   await expect(row(page, "Plate 01")).toBeVisible();
   await expect(row(page, "Undo")).toBeDisabled();
   await show(page, "01");
@@ -75,7 +76,9 @@ test("keyboard plate editing preserves the open document across visits", async (
   await openPage(page);
   await expect(row(page, "Plate 01 Spare")).toBeVisible();
   await expect(row(page, "Plate 02")).toBeVisible();
-  await row(page, "Plate 02").press("Enter");
+  const active = page.getByRole("combobox", { name: "Active plate" });
+  await active.selectOption({ label: "Plate 02" });
+  await expect(row(page, "Plate 02")).toHaveAttribute("aria-pressed", "true");
   await expect(row(page, "Select Bracket.stl")).toHaveAccessibleDescription("Locked");
 
   await show(page, "01");

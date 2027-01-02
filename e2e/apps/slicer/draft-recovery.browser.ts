@@ -18,6 +18,7 @@ async function edit(page: Page, mode = "personal") {
   await userSession(page, "maker", mode);
   await page.goto("/workspace/slicer");
   await page.getByLabel("Device file").setInputFiles({ name: "Bracket.stl", mimeType: "model/stl", buffer: bracket });
+  await button(page, "Plates & parts").click();
   await button(page, "Add plate").click();
   await expect(button(page, "Plate 02")).toBeVisible();
 }
@@ -38,6 +39,7 @@ test("recovery survives reload, Not now, and closing the tab without uploading",
   await userSession(next);
   await next.goto("/workspace/slicer");
   await resume(next).getByRole("button", { name: "Resume editing" }).click();
+  await button(next, "Plates & parts").click();
   await expect(button(next, "Plate 02")).toBeVisible();
   await expect(next.getByText("Draft kept in this browser")).toBeVisible();
   await button(next, "Discard changes").click();
@@ -145,6 +147,7 @@ async function libraryDraft(page: Page) {
   await button(page, "From Library").click();
   await button(page, "Draft fixtures").click();
   await button(page, "Base.stl Revision 1").click();
+  await button(page, "Plates & parts").click();
   await button(page, "Add plate").click();
   await button(page, "Add part").click();
   await page.getByRole("dialog", { name: "Add part" }).getByRole("button", { name: "From Library" }).click();
@@ -164,6 +167,7 @@ test("Library recovery re-reads the exact added revision and leaves a locked dra
   const { writes, requests, state, acquisitions } = await libraryDraft(page);
   await page.reload();
   await resume(page).getByRole("button", { name: "Resume editing" }).click();
+  await button(page, "Plates & parts").click();
   await button(page, "Plate 02").click();
   await expect(
     page.getByRole("list", { name: "Parts on plate 02" }).getByText("Added.stl", { exact: true }),
@@ -180,6 +184,7 @@ test("Library recovery re-reads the exact added revision and leaves a locked dra
   await resume(page).getByRole("button", { name: "Resume editing" }).click();
   await expect(page.getByText(/Read only · Someone else is editing/)).toBeVisible();
   await expect(page.getByText(/Your draft was kept in this browser/)).toBeVisible();
+  await button(page, "Plates & parts").click();
   await expect(button(page, "Plate 02")).toHaveCount(0);
   await expect(button(page, "Add plate")).toBeDisabled();
   expect(writes).toEqual([]);
@@ -226,6 +231,7 @@ test("canceling recovery while a Library original is still loading leaves the dr
   await page.unroute("**/revisions/base-rev/original");
   await page.reload();
   await resume(page).getByRole("button", { name: "Resume editing" }).click();
+  await button(page, "Plates & parts").click();
   await expect(button(page, "Plate 02")).toBeVisible();
   expect(writes).toEqual([]);
 });

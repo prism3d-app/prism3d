@@ -3,7 +3,12 @@ id: automations.automations
 title: Set up and check a workshop automation
 ---
 
-An Admin can open **Automations** above Settings in the expanded sidebar or phone menu. If the workshop has not connected the automation service yet, the page says so. An unavailable service does not mean there are no automations.
+An Admin can open **Automations** above Settings in the expanded sidebar or phone menu when the release includes it.
+
+> [!NOTE]
+> Current packages don't run the automation service. The screen may open, but **The automation service is not connected in this workshop** means you can't create rules there. The steps below apply only where the service is installed. Connecting a sensor or notification destination does not enable it.
+
+On an installation with the service, an unavailable message means Prism3D couldn't read the rules, not that the list is empty. Choose **Try again** before making changes.
 
 ## Notify when drying finishes
 

@@ -3,6 +3,7 @@
 use crate::database::Pool;
 use std::{collections::HashMap, sync::Arc};
 
+use filament::catalog::Catalog;
 use prism3d_contracts::machines::{
     JobId, materials_v1 as materials, readiness_v1 as placement, usage_v1 as usage,
 };
@@ -89,10 +90,10 @@ impl Machines {
     /// # Errors
     /// Returns a source or local failure. In particular, expired and divergent histories
     /// never reset to the retained floor or get reconstructed from today's display.
-    pub async fn catch_up(&self, pool: &Pool) -> Result<(), CatchUpError> {
+    pub async fn catch_up(&self, pool: &Pool, catalog: &Catalog) -> Result<(), CatchUpError> {
         let _receiver = self.receiver.lock().await;
         self.catch_up_materials(pool, true).await?;
-        while self.usage_page(pool).await? {}
+        while self.usage_page(pool, catalog).await? {}
         Ok(())
     }
 
@@ -142,7 +143,7 @@ impl Machines {
         Ok(page.more())
     }
 
-    async fn usage_page(&self, pool: &Pool) -> Result<bool, CatchUpError> {
+    async fn usage_page(&self, pool: &Pool, catalog: &Catalog) -> Result<bool, CatchUpError> {
         let after = checkpoint::read(pool.into(), "usage").await?;
         let page = self
             .usage
@@ -167,9 +168,9 @@ impl Machines {
         let mut tx = begin_page(pool, "usage", after).await?;
         crate::recent_prints::save_summaries(&mut tx, summaries.values().flatten()).await?;
         for item in page.changes() {
-            print_usage::apply(&mut tx, page.next().history.source, &item.usage).await?;
+            print_usage::apply(&mut tx, catalog, page.next().history.source, &item.usage).await?;
         }
-        let queued = print_usage::reconcile_unassigned(&mut tx).await?;
+        let queued = print_usage::reconcile_unassigned(&mut tx, catalog).await?;
         checkpoint::save(&mut tx, "usage", page.next()).await?;
         tx.commit().await?;
         Ok(page.more() || queued)

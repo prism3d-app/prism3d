@@ -7,7 +7,7 @@ const smooth = "snapmaker-u1-smooth-pei-plate";
 const stainless = "snapmaker-u1-stainless-steel-hot-end-nozzle";
 
 test("the published catalog offers the U1 with verified drop-in options and a separate physical envelope", () => {
-  expect(physicalTargetCatalog.version).toBe("2026.12.1");
+  expect(physicalTargetCatalog.version).toBe("2027.1.1");
   const printer = targetModel(u1);
   expect(targetOption(printer?.surfaces, smooth)).toMatchObject({ id: smooth });
   expect(printer?.nozzles).toEqual(
@@ -58,7 +58,14 @@ test("a real catalog printer without a published envelope does not fall back to 
 test("changing printer preserves only an identical explicitly selected option that fits", () => {
   const plate: CatalogSurface = { id: smooth, name: "Fixture plate", finish: "smooth" };
   const nozzle = { id: stainless, name: "Fixture nozzle", material: null, flow: null, diameterMicrons: 400 };
-  const next: CatalogModel = { id: "fixture", name: "Fixture", volume: null, surfaces: [plate], nozzles: [nozzle] };
+  const next: CatalogModel = {
+    id: "fixture",
+    name: "Fixture",
+    brand: { id: "maker", name: "Maker" },
+    volume: null,
+    surfaces: [plate],
+    nozzles: [nozzle],
+  };
   const before = { modelId: u1, surfaceId: smooth, nozzleId: "not-a-fit" };
   expect(selectPrinter(next, before)).toEqual({ modelId: next.id, surfaceId: smooth, nozzleId: null });
   expect(selectPrinter(next, null)).toEqual({ modelId: next.id, surfaceId: null, nozzleId: null });

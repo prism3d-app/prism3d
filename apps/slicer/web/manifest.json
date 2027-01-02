@@ -1,6 +1,14 @@
 {
   "id": "slicer",
-  "help": ["slicer.open-model", "slicer.browser-engines"],
+  "help": [
+    "slicer.open-model",
+    "slicer.edit-plates",
+    "slicer.prepare-plate",
+    "slicer.slice-preview",
+    "slicer.save-work",
+    "slicer.print-settings",
+    "slicer.browser-engines"
+  ],
   "settingsHelp": { "browser-engines": "slicer.browser-engines" },
   "routes": [
     { "path": "/workspace/slicer", "element": "slicer-page", "returnsWithout": ["project", "file", "revision"] }
