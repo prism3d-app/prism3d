@@ -162,7 +162,7 @@ export class CadEditor extends LitElement {
   }
 
   #key = (event: KeyboardEvent) => {
-    if (event.defaultPrevented || this.#stepActions.renaming) return;
+    if (event.defaultPrevented || this.#stepActions.hasDialog) return;
     if (this.#dismissDraft(event)) {
       event.preventDefault();
       return;

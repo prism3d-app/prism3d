@@ -28,6 +28,12 @@ const solid: Step = {
 };
 
 const opened: OpenDesign[] = [];
+function confirmTurnOff(dialog: ReturnType<typeof within>) {
+  const form = dialog.getByRole("button", { name: "Turn off step" }).closest("form");
+  if (!form) throw new Error("Missing turn-off form");
+  fireEvent.submit(form);
+}
+
 const popoverMethods = ["showPopover", "hidePopover"] as const;
 const originals = popoverMethods.map((method) => Object.getOwnPropertyDescriptor(HTMLElement.prototype, method));
 beforeEach(() => {
@@ -76,7 +82,12 @@ async function mount() {
     if (!form) throw new Error("Missing rename form");
     fireEvent.submit(form);
   };
-  return { open, view, editor, actions, menu, rename, field, save };
+  const turnOff = async (step: string) => {
+    fireEvent.click(within(await menu(step)).getByRole("menuitem", { name: "Turn off…" }));
+    await editor.updateComplete;
+    return within(view.getByRole("dialog", { name: `Turn off ${step}?` }));
+  };
+  return { open, view, editor, actions, menu, rename, field, save, turnOff };
 }
 
 test("renames only the step, retaining the same reference and model through ordinary Undo and Redo", async () => {
@@ -126,9 +137,15 @@ test("the native menu dismisses without a draft, and keyboard navigation can lea
   fireEvent(openedMenu, Object.assign(new Event("toggle"), { newState: "closed" }));
   await editor.updateComplete;
   expect(anchor.getAttribute("aria-expanded")).toBe("false");
-  const again = await menu(sketch.name);
-  expect(fireEvent.keyDown(again, { key: "ArrowDown" })).toBe(true);
-  expect(fireEvent.keyDown(again, { key: "Tab" })).toBe(true);
+  const again = within(await menu(sketch.name));
+  const rename = again.getByRole("menuitem", { name: "Rename…" });
+  const turnOff = again.getByRole("menuitem", { name: "Turn off…" });
+  expect(document.activeElement === rename).toBe(true);
+  fireEvent.keyDown(rename, { key: "ArrowDown" });
+  expect(document.activeElement === turnOff).toBe(true);
+  fireEvent.keyDown(turnOff, { key: "ArrowUp" });
+  expect(document.activeElement === rename).toBe(true);
+  expect(fireEvent.keyDown(rename, { key: "Tab" })).toBe(true);
   await editor.updateComplete;
   expect(view.queryByRole("menu")).toBeNull();
 });
@@ -156,6 +173,69 @@ test("a refused rename retains the draft and Cancel closes it", async () => {
   expect(field(second).value).toBe("Second draft");
   expect(open.shown.state.design.steps[1]).toEqual(solid);
   fireEvent.click(second.getByRole("button", { name: "Cancel" }));
+  await editor.updateComplete;
+  expect(view.queryByRole("dialog")).toBeNull();
+  run.mockRestore();
+});
+
+test("turning off a step lists dependents before changing history and keeps the last good model", async () => {
+  const { open, view, editor, actions, turnOff, menu } = await mount();
+  const before = open.shown.state;
+  const bodies = open.drawing.bodies;
+  const confirmation = await turnOff(sketch.name);
+  expect(confirmation.getByRole("list", { name: "Affected steps" })).toBeTruthy();
+  expect(confirmation.getByText("02 Extrude 1")).toBeTruthy();
+  expect(document.activeElement === confirmation.getByRole("button", { name: "Cancel" })).toBe(true);
+  fireEvent.click(confirmation.getByRole("button", { name: "Cancel" }));
+  await editor.updateComplete;
+  expect(open.shown.state).toBe(before);
+  expect(open.drawing.bodies).toBe(bodies);
+  await waitFor(() => expect(document.activeElement === actions(sketch.name)).toBe(true));
+
+  confirmTurnOff(await turnOff(sketch.name));
+  await waitFor(() => expect(open.shown.failures.has(solid.id)).toBe(true));
+  expect(open.shown.state.design.steps).toEqual([{ ...sketch, enabled: false }, solid]);
+  expect(open.shown.state.number).toBe(before.number + 1);
+  expect(open.drawing.bodies).toBe(bodies);
+  expect(view.getByText("Turned off")).toBeTruthy();
+  fireEvent.click(within(await menu(sketch.name)).getByRole("menuitem", { name: "Turn back on" }));
+  await waitFor(() => expect(open.shown.state.design.steps).toEqual([sketch, solid]));
+  await waitFor(() => expect(open.shown.failures.has(solid.id)).toBe(false));
+  await waitFor(() => expect(document.activeElement === actions(sketch.name)).toBe(true));
+});
+
+test("an unreferenced step still asks for confirmation and Undo redraws its solid", async () => {
+  const { open, view, turnOff } = await mount();
+  const dialog = await turnOff(solid.name);
+  expect(dialog.getByText("No later steps would break.")).toBeTruthy();
+  confirmTurnOff(dialog);
+  await waitFor(() => expect(open.drawing.bodies).toHaveLength(0));
+  fireEvent.click(view.getByRole("button", { name: "Undo" }));
+  await waitFor(() => expect(open.drawing.bodies).toHaveLength(1));
+  expect(open.shown.state.design.steps).toEqual([sketch, solid]);
+});
+
+test("a stale dependency confirmation never submits an override", async () => {
+  const { open, turnOff } = await mount();
+  const dialog = await turnOff(sketch.name);
+  await open.run({ type: "step.change", step: solid.id, name: "Current name" });
+  const run = spyOn(open, "run");
+  confirmTurnOff(dialog);
+  expect(await dialog.findByRole("alert")).toBeTruthy();
+  expect(run).not.toHaveBeenCalled();
+  expect(open.shown.state.design.steps[0]?.enabled).toBe(true);
+  run.mockRestore();
+});
+
+test("a refused turn-off keeps the step enabled and the consequence dialog open", async () => {
+  const { open, view, editor, turnOff } = await mount();
+  const dialog = await turnOff(sketch.name);
+  const run = spyOn(open, "run").mockResolvedValue(undefined);
+  confirmTurnOff(dialog);
+  expect(await dialog.findByRole("alert")).toBeTruthy();
+  expect(dialog.getByText("02 Extrude 1")).toBeTruthy();
+  expect(open.shown.state.design.steps[0]?.enabled).toBe(true);
+  fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
   await editor.updateComplete;
   expect(view.queryByRole("dialog")).toBeNull();
   run.mockRestore();
