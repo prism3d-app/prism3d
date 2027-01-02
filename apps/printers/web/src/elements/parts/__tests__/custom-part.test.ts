@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { fireEvent, within } from "@testing-library/dom";
 import type { IndividualDetail, ListedPart, PartKind } from "../individual-api";
-import { input, missing, mountParts, partsUrl, user } from "./fixture";
+import { input, missing, mountParts, partsUrl, unknownWear, user } from "./fixture";
 
 const id = "custom-part";
 const title = "Add a custom part";
@@ -43,9 +43,11 @@ function rememberedPart(capture: (draft: Record<string, unknown>) => void = () =
       part = {
         id,
         revision: 1,
+        worn: false,
         details: { ...optional, ...draft.details, code: "PART-CODE" },
         place: draft.place,
         return_shelf: draft.place.kind === "shelf" ? draft.place.name : null,
+        wear: unknownWear,
       };
       return Response.json({ ids: [id] }, { status: 201 });
     }
@@ -53,6 +55,7 @@ function rememberedPart(capture: (draft: Record<string, unknown>) => void = () =
     if (url === `${partsUrl}/${id}` && part) {
       const answer: IndividualDetail = {
         part,
+        wear: part.wear,
         history: [
           {
             part_revision: 1,

@@ -101,6 +101,7 @@ async fn identical_parts_have_separate_records_and_optional_purchase_details() {
         saved["part"],
         json!({
             "id":bought, "revision":1, "place":shelf,
+            "worn":false,
             "details":{
                 "kind":"nozzle","name":"Brass nozzle","catalog_entry":"example-nozzle","catalog_size":null,
                 "code":"NW-07","fit":{"kind":"models","models":["snapmaker-u1"]},"added_on":null,
@@ -125,6 +126,7 @@ async fn identical_parts_have_separate_records_and_optional_purchase_details() {
         .unwrap();
     let mut expected = saved["part"].clone();
     expected["return_shelf"] = json!("Bin A");
+    expected["wear"] = saved["wear"].clone();
     assert_eq!(*listed, expected);
 }
 

@@ -15,9 +15,11 @@ pub(super) use self::detail::{Detail, detail};
 use self::history::Event;
 pub(super) use self::intake::add;
 use super::input::{CatalogUpdate, Details, Movement, Place, Replacement};
-use super::{PartId, PrinterId};
+use super::wear::{self, Totals};
+use super::{PARTS, PartId, PrinterId};
 
-const PARTS: &str = "printer_individual_parts";
+mod wear_update;
+pub(super) use wear_update::{WearUpdate, change_wear};
 const CHANGED: ApiError = ApiError::CodedConflict {
     code: "part_changed",
     reason: "Reload the part before changing it.",
@@ -41,6 +43,7 @@ struct Part {
     revision: i32,
     details: Details,
     place: Place,
+    worn: bool,
 }
 
 #[derive(sqlx::FromRow)]
@@ -51,6 +54,7 @@ struct PartRow {
     details: Details,
     #[sqlx(flatten)]
     place: PlaceColumns,
+    worn: bool,
 }
 
 #[derive(Serialize)]
@@ -58,6 +62,7 @@ pub(super) struct ListedPart {
     #[serde(flatten)]
     part: Part,
     return_shelf: Option<String>,
+    wear: Totals,
 }
 
 #[derive(sqlx::FromRow)]
@@ -65,6 +70,8 @@ struct ListedRow {
     #[sqlx(flatten)]
     part: PartRow,
     return_shelf: Option<String>,
+    #[sqlx(flatten)]
+    wear: Totals,
 }
 
 // Only the current place needs relational columns: the printer must exist,
@@ -114,6 +121,7 @@ impl PartRow {
             revision: self.revision,
             details: self.details,
             place: self.place.read()?,
+            worn: self.worn,
         })
     }
 }
@@ -142,6 +150,7 @@ fn parts() -> sea_query::SelectStatement {
             "place_kind",
             "place_name",
             "printer_id",
+            "worn",
         ])
         .from(PARTS)
         .take()
@@ -153,7 +162,9 @@ pub(super) async fn list(pool: &Pool) -> ApiResult<Vec<ListedPart>> {
     let shelf = history::return_shelf()
         .and_where(Expr::col("part_id").eq(Expr::col((PARTS, "id"))))
         .take();
-    let select = parts().expr_as(shelf, "return_shelf").take();
+    let mut select = parts();
+    wear::with_totals(&mut select, None);
+    let select = select.expr_as(shelf, "return_shelf").take();
     let rows: Vec<ListedRow> = query_pool!(pool, select, query_as_with, fetch_all)
         .map_err(internal("list individual printer parts"))?;
     let mut parts = rows
@@ -162,6 +173,7 @@ pub(super) async fn list(pool: &Pool) -> ApiResult<Vec<ListedPart>> {
             Ok(ListedPart {
                 part: row.part.read()?,
                 return_shelf: row.return_shelf,
+                wear: row.wear,
             })
         })
         .collect::<ApiResult<Vec<_>>>()?;
