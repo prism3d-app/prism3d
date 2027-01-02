@@ -1,4 +1,4 @@
-import { html, nothing } from "lit";
+import { html, nothing, type TemplateResult } from "lit";
 import { helpHref } from "../../../../../../shared/web/src/help/addresses";
 import type { OpenDesign } from "../../open/open-design";
 import type { Shown } from "../../open/worker-side";
@@ -137,10 +137,16 @@ function build(design: OpenDesign, isSlow: boolean, repair: FaceRepair) {
 }
 
 /** What the person has to know of the design now, over the view. `isSlow` when a rebuild takes long. */
-export function messages(design: OpenDesign, isSlow: boolean, edit: () => void, repair: FaceRepair) {
+export function messages(
+  design: OpenDesign,
+  isSlow: boolean,
+  edit: () => void,
+  repair: FaceRepair,
+  notice: TemplateResult | typeof nothing = nothing,
+) {
   return html`
     <div class="cad-editor-messages">
-      ${viewOnly(design.shown)} ${build(design, isSlow, repair)} ${notKept(design)}
+      ${notice} ${viewOnly(design.shown)} ${build(design, isSlow, repair)} ${notKept(design)}
       ${readOnlyCard(design, design.editing?.readOnly, edit)}
     </div>`;
 }

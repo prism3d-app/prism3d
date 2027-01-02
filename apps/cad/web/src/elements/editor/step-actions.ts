@@ -4,14 +4,10 @@ import type { Step } from "../../design/design";
 import type { OpenDesign } from "../../open/open-design";
 import { STEP_TYPES } from "../../step-types";
 import type { CadEditor } from "./editor";
-import {
-  affectedByTurningOff,
-  renameDialog,
-  type StepToggle,
-  showStepDialog,
-  toggleDialog,
-} from "./step-action-dialogs";
+import { confirmStepDialog, renameDialog, type StepConfirmation, showStepDialog } from "./step-action-dialogs";
+import { confirmedStepChange, type StepChange, stepImpact } from "./step-action-impact";
 import { moveMenuFocus, showStepMenu, stepMenu, stepMenuTrigger } from "./step-action-menu";
+import { StepDeletionNotice } from "./step-deletion-notice";
 import type { StepHistoryPreview } from "./step-history";
 import "./step-actions.css";
 
@@ -31,9 +27,10 @@ type Action =
       readonly issue?: string;
       readonly pending?: true;
     }
-  | Toggle;
+  | Confirmation;
 
-type Toggle = StepToggle & { readonly target: Target };
+type Confirmation = StepConfirmation & { readonly target: Target };
+type Edit = Exclude<Action, { kind: "menu" }>;
 
 function canAct(open: OpenDesign) {
   return !open.editing?.readOnly && !open.agent.busy && !open.shown.unavailable && !open.shown.isBuilding;
@@ -43,11 +40,13 @@ function canAct(open: OpenDesign) {
 export class StepActions implements ReactiveController {
   #action: Action | undefined;
   #returnFocus: HTMLButtonElement | undefined;
+  readonly deleted: StepDeletionNotice;
 
   constructor(
     private readonly host: CadEditor,
     readonly preview: StepHistoryPreview,
   ) {
+    this.deleted = new StepDeletionNotice(host);
     host.addController(this);
   }
 
@@ -58,6 +57,7 @@ export class StepActions implements ReactiveController {
   hostDisconnected() {
     this.#action = undefined;
     this.#returnFocus = undefined;
+    this.deleted.clear();
   }
 
   hostUpdated() {
@@ -153,79 +153,57 @@ export class StepActions implements ReactiveController {
     }
   };
 
-  #save = async (event: SubmitEvent) => {
+  #save = (event: SubmitEvent) => {
     event.preventDefault();
-    const submission = this.#submission();
-    if (!submission) return;
-    const { action, name } = submission;
-    const { open, step } = action.target;
-    const pending = { kind: "rename", target: action.target, name, pending: true } as const;
-    this.#action = pending;
-    this.host.requestUpdate();
-    const result = await open.run({ type: "step.change", step: step.id, name });
-    if (this.#action !== pending) return;
-    if (result?.ok) this.close(true);
-    else this.#refuse(action, "CAD couldn’t rename the step. Your entry is still here.");
-  };
-
-  #submission() {
     const action = this.#action;
     if (action?.kind !== "rename" || action.pending) return;
     const name = action.name.trim();
     if (!isLabel(name)) return this.#refuse(action, "Enter a step name from 1 to 100 characters.");
     const { step } = action.target;
-    if (!this.#current(action.target)) {
-      return this.#refuse(action, "The design changed. Close this dialog and try again.");
-    }
     if (name === step.name) return this.close(true);
-    return { action, name };
-  }
+    void this.#apply(action, { type: "step.change", step: step.id, name });
+  };
 
-  #refuse(action: Extract<Action, { kind: "rename" }>, issue: string) {
+  #refuse(action: Edit, issue: string) {
     this.#action = { ...action, issue };
     this.host.requestUpdate();
-    void this.host.updateComplete.then(() => this.host.querySelector<HTMLInputElement>("#cad-step-name")?.focus());
+    if (action.kind === "rename")
+      void this.host.updateComplete.then(() => this.host.querySelector<HTMLInputElement>("#cad-step-name")?.focus());
   }
 
-  #changeEnabled = () => {
+  #confirm(kind: StepChange) {
     if (this.#action?.kind !== "menu") return;
     const { target } = this.#action;
     if (!this.#current(target)) return this.close(true);
-    const affected = affectedByTurningOff(target.step, target.open.shown.state.design.steps);
-    const action: Toggle = { kind: "enabled", target, affected };
+    const affected = stepImpact(kind, target.step, target.open.shown.state.design.steps);
+    const action: Confirmation = { kind, target, affected };
     this.#action = action;
     this.#hideMenu();
-    if (!target.step.enabled) void this.#applyToggle(action);
-  };
+    if (kind === "enabled" && !target.step.enabled) this.#commitConfirmed(action);
+  }
 
-  #submitToggle = (event: SubmitEvent) => {
+  #submitConfirmation = (event: SubmitEvent) => {
     event.preventDefault();
     const action = this.#action;
-    if (action?.kind === "enabled" && !action.pending) void this.#applyToggle(action);
+    if (action && action.kind !== "menu" && action.kind !== "rename" && !action.pending) this.#commitConfirmed(action);
   };
 
-  async #applyToggle(action: Toggle) {
-    const { target, affected } = action;
-    if (!this.#current(target))
-      return this.#toggleRefused(action, "The design changed. Close this dialog and try again.");
+  #commitConfirmed(action: Confirmation) {
+    void this.#apply(action, confirmedStepChange(action.kind, action.target.step, action.affected.length > 0));
+  }
+
+  async #apply(action: Edit, command: unknown) {
+    const { target } = action;
+    if (!this.#current(target)) return this.#refuse(action, "The design changed. Close this dialog and try again.");
     const pending = { ...action, pending: true } as const;
     this.#action = pending;
     this.host.requestUpdate();
-    const { open, step } = target;
-    const result = await open.run({
-      type: "step.change",
-      step: step.id,
-      enabled: !step.enabled,
-      ...(affected.length > 0 && { allowBroken: true }),
-    });
+    const result = await target.open.run(command);
     if (this.#action !== pending) return;
-    if (result?.ok) this.close(true);
-    else this.#toggleRefused(action, "CAD couldn’t change whether this step runs.");
-  }
-
-  #toggleRefused(action: Toggle, issue: string) {
-    this.#action = { ...action, issue };
-    this.host.requestUpdate();
+    if (!result?.ok) return this.#refuse(action, refusal[action.kind]);
+    this.close(action.kind !== "delete");
+    if (action.kind === "delete")
+      this.deleted.show({ open: target.open, number: target.revision + 1, name: target.step.name });
   }
 
   render() {
@@ -234,17 +212,24 @@ export class StepActions implements ReactiveController {
     if (action.kind !== "menu") {
       if (action.kind === "rename")
         return renameDialog(action, { save: this.#save, cancel: this.#cancel }, this.#input);
-      return action.pending && !action.target.step.enabled
+      return action.pending && action.kind === "enabled" && !action.target.step.enabled
         ? nothing
-        : toggleDialog(action, action.target.step, { save: this.#submitToggle, cancel: this.#cancel });
+        : confirmStepDialog(action, action.target.step, { save: this.#submitConfirmation, cancel: this.#cancel });
     }
     const { open, step } = action.target;
     return stepMenu(step, {
       toggle: this.#dismissMenu,
       key: this.#menuKey,
       rename: this.#rename,
-      changeEnabled: this.#changeEnabled,
+      changeEnabled: () => this.#confirm("enabled"),
+      remove: () => this.#confirm("delete"),
       viewAfter: this.preview.menuAction(open, step, this.close),
     });
   }
 }
+
+const refusal = {
+  rename: "CAD couldn’t rename the step. Your entry is still here.",
+  enabled: "CAD couldn’t change whether this step runs.",
+  delete: "CAD couldn’t delete the step.",
+} as const;

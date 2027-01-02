@@ -31,11 +31,13 @@ const solid: Step = {
 };
 
 const opened: OpenDesign[] = [];
-function confirmTurnOff(dialog: ReturnType<typeof within>) {
-  const form = dialog.getByRole("button", { name: "Turn off step" }).closest("form");
-  if (!form) throw new Error("Missing turn-off form");
+function submitStepDialog(dialog: ReturnType<typeof within>, action: string) {
+  const form = dialog.getByRole("button", { name: action }).closest("form");
+  if (!form) throw new Error("Missing step action form");
   fireEvent.submit(form);
 }
+
+const confirmTurnOff = (dialog: ReturnType<typeof within>) => submitStepDialog(dialog, "Turn off step");
 
 const popoverMethods = ["showPopover", "hidePopover"] as const;
 const originals = popoverMethods.map((method) => Object.getOwnPropertyDescriptor(HTMLElement.prototype, method));
@@ -91,7 +93,12 @@ async function mount(
     await editor.updateComplete;
     return within(view.getByRole("dialog", { name: `Turn off ${step}?` }));
   };
-  return { open, view, editor, actions, menu, rename, field, save, turnOff };
+  const remove = async (step: string) => {
+    fireEvent.click(within(await menu(step)).getByRole("menuitem", { name: "Delete…" }));
+    await editor.updateComplete;
+    return within(view.getByRole("dialog", { name: `Delete ${step}?` }));
+  };
+  return { open, view, editor, actions, menu, rename, field, save, turnOff, remove };
 }
 
 test("renames only the step, retaining the same reference and model through ordinary Undo and Redo", async () => {
@@ -253,11 +260,73 @@ test("the fixed imported original can be renamed but cannot be turned off", asyn
   });
   const file = await writePackage({ design: source.design, files: source.files });
   if (!file) throw new Error("Expected a source-only CAD package");
-  const { menu, open } = await mount(file);
+  const { menu, open, remove, view, editor } = await mount(file);
   expect(open.drawing.bodies).toHaveLength(2);
   const actions = within(await menu("Original STEP"));
   expect(actions.getByRole("menuitem", { name: "Rename…" })).toBeTruthy();
   expect(actions.queryByRole("menuitem", { name: "Turn off…" })).toBeNull();
+  fireEvent.keyDown(actions.getByRole("menuitem", { name: "Rename…" }), { key: "Escape" });
+  await editor.updateComplete;
+  submitStepDialog(await remove("Original STEP"), "Delete step");
+  await waitFor(() => expect(open.drawing.bodies).toHaveLength(0));
+  fireEvent.click(view.getByRole("button", { name: "Undo delete" }));
+  await waitFor(() => expect(open.drawing.bodies).toHaveLength(2));
+});
+
+test("delete keeps dependent steps, and Undo delete restores the step and model", async () => {
+  const { open, remove, view } = await mount();
+  const before = open.shown.state;
+  const bodies = open.drawing.bodies;
+  const first = await remove(sketch.name);
+  expect(first.getByText("02 Extrude 1")).toBeTruthy();
+  expect(document.activeElement === first.getByRole("button", { name: "Cancel" })).toBe(true);
+  fireEvent.click(first.getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(view.queryByRole("dialog")).toBeNull());
+  expect(open.shown.state).toBe(before);
+
+  submitStepDialog(await remove(sketch.name), "Delete step");
+  await waitFor(() => expect(open.shown.failures.has(solid.id)).toBe(true));
+  expect(open.shown.state.design.steps).toEqual([solid]);
+  expect(open.shown.state.number).toBe(before.number + 1);
+  expect(open.drawing.bodies).toBe(bodies);
+  const undo = await view.findByRole("button", { name: "Undo delete" });
+  await waitFor(() => expect(document.activeElement === undo).toBe(true));
+  fireEvent.click(undo);
+  await waitFor(() => expect(open.shown.state.design.steps).toEqual([sketch, solid]));
+  expect(view.queryByRole("button", { name: "Undo delete" })).toBeNull();
+});
+
+test("deletion confirmation cannot apply after its reviewed revision changes", async () => {
+  const { open, remove } = await mount();
+  const dialog = await remove(sketch.name);
+  await open.run({ type: "step.change", step: solid.id, name: "New name" });
+  const run = spyOn(open, "run");
+  submitStepDialog(dialog, "Delete step");
+  expect(await dialog.findByRole("alert")).toBeTruthy();
+  expect(run).not.toHaveBeenCalled();
+  expect(open.shown.state.design.steps[0]).toEqual(sketch);
+  run.mockRestore();
+});
+
+test("Undo delete cannot undo an intervening edit that is already being sent", async () => {
+  const { open, remove, view } = await mount();
+  submitStepDialog(await remove(solid.name), "Delete step");
+  const undo = await view.findByRole("button", { name: "Undo delete" });
+  const edited = open.run({ type: "step.change", step: sketch.id, name: "Changed after delete" });
+  fireEvent.click(undo);
+  await edited;
+  await waitFor(() => expect(view.queryByRole("button", { name: "Undo delete" })).toBeNull());
+  expect(open.shown.state.design.steps).toEqual([{ ...sketch, name: "Changed after delete" }]);
+});
+
+test("turning a disabled step back on still refuses a missing dependency", async () => {
+  const disabled = { ...solid, enabled: false };
+  const { open, view, menu } = await mount({ ...EMPTY_DESIGN, steps: [disabled] });
+  fireEvent.click(within(await menu(solid.name)).getByRole("menuitem", { name: "Turn back on" }));
+  const confirmation = within(await view.findByRole("dialog", { name: `Turn back on ${solid.name}?` }));
+  expect(await confirmation.findByRole("alert")).toBeTruthy();
+  expect(open.shown.state.design.steps).toEqual([disabled]);
+  expect(open.shown.canUndo).toBe(false);
 });
 
 test("viewing after the first sketch keeps later steps and returns focus without changing the design", async () => {

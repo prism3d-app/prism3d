@@ -80,7 +80,6 @@ export class OpenDesign implements OpenSession {
     const { source } = this.#input;
     return (source instanceof Blob || "stepFile" in source) && !this.origin.saved && !this.origin.draft;
   }
-
   get isOwnDesign() {
     return !(this.isFromDevice || this.origin.saved || this.origin.draft?.isFromDevice);
   }
@@ -135,6 +134,7 @@ export class OpenDesign implements OpenSession {
   previewRevolve = this.#commands.previewRevolve;
   replaceFace = this.#commands.replaceFace;
   undo = this.#commands.undo;
+  undoIfCurrent = this.#commands.undoIfCurrent;
   redo = this.#commands.redo;
   pack = () => this.#worker?.pack() ?? Promise.resolve(undefined);
   /** `file` is in Library now as that revision. Changes since it was packed stay unsaved. */

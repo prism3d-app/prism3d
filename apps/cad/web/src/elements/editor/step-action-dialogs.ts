@@ -1,7 +1,6 @@
 import { html, nothing } from "lit";
-import { newlyBrokenSteps } from "../../design/checks";
 import type { Step } from "../../design/design";
-import { STEP_TYPES } from "../../step-types";
+import type { StepChange } from "./step-action-impact";
 
 interface Draft {
   readonly issue?: string;
@@ -46,29 +45,30 @@ export interface AffectedStep {
   readonly name: string;
 }
 
-export type StepToggle = Draft & {
-  readonly kind: "enabled";
+export type StepConfirmation = Draft & {
+  readonly kind: StepChange;
   readonly affected: readonly AffectedStep[];
 };
 
-export function affectedByTurningOff(step: Step, steps: readonly Step[]) {
-  if (!step.enabled) return [];
-  const after = steps.map((one) => (one.id === step.id ? { ...one, enabled: false } : one));
-  const affected = new Set(newlyBrokenSteps(steps, after, STEP_TYPES));
-  return steps.flatMap(({ id, name }, at) => (affected.has(id) ? { number: at + 1, name } : []));
+function confirmationText(kind: StepChange, enabled: boolean) {
+  if (kind === "delete")
+    return { verb: "Delete", action: "Delete step", detail: "This removes the step, not its later steps." };
+  return enabled
+    ? { verb: "Turn off", action: "Turn off step", detail: "This keeps the step in the list without running it." }
+    : { verb: "Turn back on", action: "Turn back on", detail: "CAD will run this step again." };
 }
 
-export function toggleDialog(action: StepToggle, step: Step, events: DialogEvents) {
-  const { affected, pending } = action;
-  const turn = step.enabled ? "Turn off" : "Turn back on";
+export function confirmStepDialog(confirm: StepConfirmation, step: Step, events: DialogEvents) {
+  const { affected, pending } = confirm;
+  const { verb, action, detail } = confirmationText(confirm.kind, step.enabled);
   return html`<dialog class="cad-editor-step-dialog" aria-labelledby="cad-step-dialog-title" @cancel=${events.cancel}>
-    <h2 id="cad-step-dialog-title">${turn} ${step.name}?</h2>
+    <h2 id="cad-step-dialog-title">${verb} ${step.name}?</h2>
     <form class="cad-editor-step-form" @submit=${events.save}>
-      <p>${step.enabled ? "This keeps the step in the list without running it." : "CAD will run this step again."}</p>
+      <p>${detail}</p>
       ${consequences(affected)}
       <p class="cad-editor-inspection-note">The last good model stays visible if the rebuild fails. You can undo this change.</p>
-      ${warning(action.issue)}
-      ${buttons(pending, events.cancel, step.enabled ? "Turn off step" : "Turn back on")}
+      ${warning(confirm.issue)}
+      ${buttons(pending, events.cancel, action)}
     </form>
   </dialog>`;
 }
