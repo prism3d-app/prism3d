@@ -111,6 +111,7 @@ test("a reviewed replacement moves both parts and updates the open printer card"
   const next = "Replacement nozzle";
   for (const [name, destination] of [
     [old, place],
+    ["Second fitted nozzle", { ...place, position: "Right toolhead" }],
     [next, { kind: "holding" }],
   ] as const) {
     const added = await page.request.post("/api/printers/parts", {
@@ -123,8 +124,17 @@ test("a reviewed replacement moves both parts and updates the open printer card"
   await fleetPage.setViewportSize({ width: 390, height: 844 });
   await fleetPage.goto("/");
   const fitted = fleetPage.getByRole("article", { name: printer }).getByRole("region", { name: "Fitted" });
+  await expect(fitted.getByText("Nozzle · Left toolhead", { exact: true })).toBeVisible();
+  await expect(fitted.getByText("Nozzle · Right toolhead", { exact: true })).toBeVisible();
   await expect(fitted.getByText(old, { exact: true })).toBeVisible();
+  await expect(fitted.getByText("Second fitted nozzle", { exact: true })).toBeVisible();
   await expect(fitted.getByText("Not recorded", { exact: true })).toBeVisible();
+  const layout = fleetPage.getByRole("group", { name: "Fleet view" });
+  await layout.getByRole("button", { name: "Compact", exact: true }).click();
+  await fleetPage.getByRole("button", { name: `Show details, ${printer}` }).click();
+  await expect(fitted).toHaveCount(0);
+  await layout.getByRole("button", { name: "Cards", exact: true }).click();
+  await expect(fitted).toBeVisible();
 
   await page.goto("/printers/parts");
   await page.getByRole("button", { name: /^Replacement nozzle/ }).click();
@@ -149,6 +159,17 @@ test("a plate can be changed from the fitted screen without operating the printe
   });
   expect(created.status()).toBe(201);
   const saved = (await created.json()) as { id: string };
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  const card = page.getByRole("article", { name });
+  const opener = card.getByRole("button", { name: `Fitted parts for ${name}` });
+  await opener.press("Enter");
+  const empty = page.getByRole("region", { name: `Fitted · ${name}` });
+  await expect(empty.getByText("Nozzle · Not recorded")).toBeVisible();
+  await expect(empty.getByRole("button", { name: /^Plate · Not recorded/ })).toBeVisible();
+  await empty.getByRole("button", { name: "Close" }).press("Enter");
+  await expect(opener).toBeFocused();
+
   const parts = "/api/printers/parts";
   const add = async (name: string, shelf: string) => {
     const response = await page.request.post(parts, {
@@ -165,16 +186,14 @@ test("a plate can be changed from the fitted screen without operating the printe
   });
   expect(fitted.status()).toBe(204);
 
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/");
-  const card = page.getByRole("article", { name });
-  const opener = card.getByRole("button", { name: `Fitted parts for ${name}` });
+  await expect(card.getByText("Textured PEI", { exact: true })).toBeVisible();
   const writes: string[] = [];
   page.on("request", (request) => {
     if (request.method() === "POST") writes.push(new URL(request.url()).pathname);
   });
   await opener.press("Enter");
   await expect(page.getByRole("heading", { name: `Fitted · ${name}` })).toBeFocused();
+  await expect(page.getByText(/Build surface · Chosen by Ada/)).toBeVisible();
   await page.getByRole("button", { name: /^Plate · Textured PEI/ }).press("Enter");
   await expect(page.getByRole("heading", { name: "Change the plate" })).toBeFocused();
   await page.getByRole("button", { name: /^Smooth PEI/ }).press("Enter");

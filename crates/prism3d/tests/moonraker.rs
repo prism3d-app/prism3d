@@ -634,6 +634,7 @@ async fn adding_a_u1_records_factory_fittings_without_purchase_data_and_editing_
             && part["place"]["printer_id"] == json!(id)
             && part["details"]["purchase"].is_null()
             && part["details"]["catalog_entry"].is_string()
+            && part["fitted_source"] == json!({"kind": "factory"})
     }));
     let plate = seeded
         .iter()
@@ -667,7 +668,58 @@ async fn adding_a_u1_records_factory_fittings_without_purchase_data_and_editing_
         204
     );
     assert_eq!(parts(&app).await, seeded);
+    assert_fitted_source_follows_moves(&app, plate).await;
     assert_eq!(remove(&app, id).await.status(), 409);
+}
+
+async fn assert_fitted_source_follows_moves(app: &App, plate: &Value) {
+    let plate_path = format!(
+        "{}/api/printers/parts/{}",
+        app.url,
+        plate["id"].as_str().unwrap()
+    );
+    let recataloged = common::client()
+        .put(format!("{plate_path}/catalog"))
+        .json(&json!({"revision": 1, "catalog_entry": null, "catalog_size": null}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(recataloged.status(), 204);
+    let listed = parts(app).await;
+    let edited_plate = listed
+        .iter()
+        .find(|part| part["id"] == plate["id"])
+        .unwrap();
+    assert_eq!(edited_plate["revision"], 2);
+    assert_eq!(edited_plate["fitted_source"], json!({"kind": "factory"}));
+    let removed_from_printer = common::client()
+        .post(format!("{plate_path}/moves"))
+        .json(&json!({"revision": 2, "destination":{"kind":"holding"}}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(removed_from_printer.status(), 204);
+    let listed = parts(app).await;
+    let held_plate = listed
+        .iter()
+        .find(|part| part["id"] == plate["id"])
+        .unwrap();
+    assert!(held_plate.get("fitted_source").is_none());
+    let refitted = common::client()
+        .post(format!("{plate_path}/moves"))
+        .json(&json!({"revision": 3, "destination":plate["place"]}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(refitted.status(), 204);
+    let listed = parts(app).await;
+    assert_eq!(
+        listed
+            .iter()
+            .find(|part| part["id"] == plate["id"])
+            .unwrap()["fitted_source"]["kind"],
+        "person"
+    );
 }
 
 fn edit_body(name: &str, address: &str) -> Value {

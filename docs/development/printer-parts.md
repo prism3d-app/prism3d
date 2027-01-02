@@ -59,6 +59,9 @@ The Fitted screen uses the existing move contract to choose a plate from stock. 
 reuses the current plate's exact fitting position and replacement revision, or uses `Bed` when
 nothing is recorded there. It asks the person to review inventory if there are several fitted
 plates or the unassigned bed position is already occupied by a different part.
+The part list projects the source of the latest placement for fitted parts. Catalog and wear
+changes do not change it. Fitted uses the same permitted display-name lookup as part history for
+placements chosen by a person; without a display name, it still shows that a person chose it.
 
 When adding a saved printer, Machines creates its explicit, unconditional factory fittings in
 the same transaction. It only uses the pinned catalog's default setup for that exact model ID;

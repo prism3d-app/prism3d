@@ -75,6 +75,7 @@ test("an offline shared printer keeps maintenance across visits without receivin
       await page.getByRole("button", { name: layout, exact: true }).click();
       await expect(link).toBeVisible();
       await expect(printer.getByText("Offline", { exact: true })).toBeVisible();
+      await expect(printer.getByRole("region", { name: "Fitted" })).toHaveCount(0);
     }
     await link.click();
     await expect(task).toBeVisible();

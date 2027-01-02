@@ -17,9 +17,13 @@ where the fitted part will go before confirming. It returns to its last recorded
 to Holding if none is recorded. A move records what you did; it does not operate the printer.
 To stop using a part, choose **Retire it**. You can still open the retired part and read its history.
 
-The printer card's **Fitted** section shows the nozzle or hotend and the plate recorded on that
-printer in Parts & supplies. **Not recorded** means inventory doesn't identify the part there.
-Open **Fitted**, then choose the **Plate** row to record which stock plate you put on the bed.
+In **Cards**, expand an online printer to see **Fitted**. Nozzles on different toolheads are
+listed separately. **Not recorded** means inventory doesn't identify the part there. The row
+doesn't appear in **Compact** or while the printer is offline; placements are still available in
+**Parts & supplies**.
+
+Open **Fitted** to see what last set each fitting: a person chose it, the printer reported it,
+or it came with the printer. Choose the **Plate** row to record which stock plate you put on the bed.
 The previous plate returns to its recorded shelf or bin, or to **Holding**. If the plate
 isn't listed, add it in Parts & supplies first. The change updates inventory, not the printer.
 

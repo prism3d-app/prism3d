@@ -82,7 +82,17 @@ const detail = z.object({
 });
 const printerOption = z.object({ id: z.string(), name: z.string() });
 const printers = z.array(printerOption);
-const listedPart = z.extend(part, { return_shelf: z.nullable(z.string()), wear });
+const listedPart = z.extend(part, {
+  return_shelf: z.nullable(z.string()),
+  wear,
+  fitted_source: z.optional(
+    z.discriminatedUnion("kind", [
+      z.object({ kind: z.literal("person"), profile_id: z.string() }),
+      z.object({ kind: z.literal("printer") }),
+      z.object({ kind: z.literal("factory") }),
+    ]),
+  ),
+});
 const parts = z.array(listedPart);
 
 export type Place = z.infer<typeof place>;
