@@ -35,7 +35,7 @@ export async function runPrusa(runtime: BrowserRuntime, signal: AbortSignal, tas
     await write(runtime, hostOwner, accountRecord(account), signal, (context) =>
       enroll(context, account, task.printers),
     );
-    return { action };
+    return { action, submission: task.submission };
   }
   if (action === "printers")
     return probe(runtime, hostOwner, signal, async (context) => {

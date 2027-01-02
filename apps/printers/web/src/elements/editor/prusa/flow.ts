@@ -103,10 +103,8 @@ export class PrusaEditor {
     this.host.update();
     try {
       await this.perform(task, signal);
-      // A tab refresh cancels reads, not a write already sent. Only update its own receipt.
-      if (task.action === "enroll") task.submission.status = "added";
     } catch (error) {
-      if (task.action === "enroll") this.restore(task.submission, previous, signal, error);
+      this.restore(task, previous, signal, error);
       if (!signal.aborted) await this.refused(task, signal, error);
     } finally {
       if (!signal.aborted) this.busy = undefined;
@@ -115,11 +113,15 @@ export class PrusaEditor {
   }
 
   private async perform(task: Task, signal: AbortSignal) {
-    const { runtime, document } = this.host;
-    const result = await runPrusa(runtime, signal, task);
-    if (signal.aborted || result.action === "enroll") return;
+    const result = await runPrusa(this.host.runtime, signal, task);
+    // A tab refresh cancels reads, not a write already sent. Only update its own receipt.
+    if (result.action === "enroll") {
+      result.submission.status = "added";
+      return;
+    }
+    if (signal.aborted) return;
     if (result.action === "connect") {
-      if (result.url) document.defaultView?.location.assign(result.url);
+      if (result.url) this.host.document.defaultView?.location.assign(result.url);
       return;
     }
     if (this.panel.kind !== "manage") return;
@@ -138,8 +140,8 @@ export class PrusaEditor {
     } else this.panel.review = { kind: "tested", checks: result.checks };
   }
 
-  private restore(submission: Submission, previous: Panel, signal: AbortSignal, error: unknown) {
-    if (this.panel !== submission) return;
+  private restore(task: Task, previous: Panel, signal: AbortSignal, error: unknown) {
+    if (task.action !== "enroll" || this.panel !== task.submission) return;
     this.panel = signal.aborted ? { kind: "choose" } : previous;
     if (signal.aborted) this.error = failure(error, "enroll");
   }
