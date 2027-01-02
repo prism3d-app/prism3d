@@ -144,7 +144,7 @@ test("one enrollment can save shared PrusaLink plus a Buddy3D camera and leave a
   expect(view.screen.getByLabelText("PrusaLink API key")).toHaveProperty("value", fixtureKey);
   await submit(view, "Review");
   await click(view, "Save 2 printers");
-  await view.screen.findByRole("link", { name: "Done" });
+  await view.screen.findByRole("button", { name: "Done" });
   expect(view.sent(enroll)).toEqual([
     {
       id: account.id,
@@ -177,7 +177,7 @@ test("enrollment after sign-in can add a private Buddy3D camera without sharing 
   await view.control.updateComplete;
   await submit(view, "Review");
   await click(view, "Add 1 printer");
-  await view.screen.findByRole("link", { name: "Done" });
+  await view.screen.findByRole("button", { name: "Done" });
   expect(view.sent(enroll)).toEqual([
     { id: account.id, revision: account.revision, printers: [{ ...blue, buddy_camera: "10.0.0.72" }] },
   ]);
@@ -195,7 +195,7 @@ test("changing whether a camera is shared never reuses its address or saves disc
   expect(view.screen.queryByLabelText("PrusaLink API key")).toBeNull();
   await submit(view, "Review");
   await click(view, "Add 1 printer");
-  await view.screen.findByRole("link", { name: "Done" });
+  await view.screen.findByRole("button", { name: "Done" });
   expect(view.sent(enroll)).toEqual([{ id: account.id, revision: account.revision, printers: [blue] }]);
 });
 
@@ -219,7 +219,7 @@ test("hardware mismatch keeps the enrollment editable so a corrected connection 
   await submit(view, "Review");
   view.route(enroll, () => status(204));
   await click(view, "Save and share 1 printer");
-  await view.screen.findByRole("link", { name: "Done" });
+  await view.screen.findByRole("button", { name: "Done" });
   expect(view.sent(enroll).at(-1)).toEqual(
     expect.objectContaining({
       printers: [
@@ -247,7 +247,7 @@ test("a matched workshop printer can gain a private Buddy3D feed without changin
   await view.control.updateComplete;
   await submit(view, "Review");
   await click(view, `Link to ${local.name}`);
-  await view.screen.findByRole("link", { name: "Done" });
+  await view.screen.findByRole("button", { name: "Done" });
   expect(view.sent(enroll)).toEqual([
     {
       id: account.id,
@@ -266,13 +266,13 @@ test("losing permission to share lets the owner go back and add only Prusa Conne
   view.route(enroll, () => status(403));
   await click(view, "Save and share 1 printer");
   await error(view, "admin_required");
-  expect(view.screen.queryByRole("link", { name: "Done" })).toBeNull();
+  expect(view.screen.queryByRole("button", { name: "Done" })).toBeNull();
   await click(view, "Back");
   await click(view, sharing, "checkbox");
   await submit(view, "Review");
   view.route(enroll, () => status(204));
   await click(view, "Add 1 printer");
-  await view.screen.findByRole("link", { name: "Done" });
+  await view.screen.findByRole("button", { name: "Done" });
   expect(view.sent(enroll).at(-1)).toEqual({ id: account.id, revision: account.revision, printers: [blue] });
 });
 
@@ -281,6 +281,6 @@ test("a missing model catalog blocks only workshop PrusaLink setup", async () =>
   expect(view.screen.getByRole("checkbox", { name: sharing })).toHaveProperty("disabled", true);
   await submit(view, "Review");
   await click(view, "Add 1 printer");
-  await view.screen.findByRole("link", { name: "Done" });
+  await view.screen.findByRole("button", { name: "Done" });
   expect(view.sent(enroll)).toEqual([{ id: account.id, revision: account.revision, printers: [blue] }]);
 });
