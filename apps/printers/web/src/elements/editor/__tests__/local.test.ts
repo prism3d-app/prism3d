@@ -104,6 +104,7 @@ test("models stand under their brands, the other printer set apart, and one bran
   expect(list.lastElementChild?.previousElementSibling?.className).toBe("printers-editor-pick-rule");
   await click(view, "Printer type", "combobox");
   await click(view, /^Prusa CORE One/, "option");
+  await click(view, "PrusaLink");
   await click(view, "Model", "combobox");
   const single = view.screen.getByRole("listbox", { name: "Model" });
   expect(within(single).queryByRole("group")).toBeNull();
@@ -115,17 +116,27 @@ test("local types follow catalog order and changing type scopes the models and r
   await view.screen.findByRole("combobox", { name: "Model" });
   await click(view, "Printer type", "combobox");
   const list = within(view.screen.getByRole("listbox", { name: "Printer type" }));
-  expect(list.getAllByRole("option").map((it) => it.getAttribute("aria-selected"))).toEqual([
-    "true",
-    "false",
-    "false",
-    "false",
-  ]);
+  expect(list.getAllByRole("option").map((it) => it.getAttribute("aria-selected"))).toEqual(["true", "false", "false"]);
+  expect(list.getAllByRole("option", { name: /^Prusa\b/ })).toHaveLength(1);
   await click(view, /Prusa CORE One/, "option");
+  await click(view, "PrusaLink");
   expect(view.screen.getByLabelText("API key")).toHaveProperty("required", true);
   await click(view, "Model", "combobox");
   expect(view.screen.getByRole("option", { name: /Prusa XL/ }).getAttribute("aria-selected")).toBe("true");
   expect(view.screen.queryByRole("option", { name: /U1/ })).toBeNull();
+});
+
+test("Back from Prusa restores the previous printer type and unfinished form", async () => {
+  const view = mount();
+  await view.screen.findByRole("combobox", { name: "Model" });
+  enter(view, "Printer name", "Bench");
+  await choose(view, "Printer type", /^Prusa\b/);
+  expect(view.screen.queryByRole("button", { name: "Connect" })).toBeNull();
+  expect(view.screen.getByRole("button", { name: "Prusa Connect" })).toHaveProperty("disabled", false);
+  await click(view, "Back");
+  expect(view.screen.getByRole("textbox", { name: "Printer name" })).toHaveProperty("value", "Bench");
+  await click(view, "Printer type", "combobox");
+  expect(view.screen.getByRole("option", { name: /Moonraker/, selected: true })).toBeInstanceOf(HTMLElement);
 });
 
 test("a missing model catalog falls back after loading but never blocks a saved model", async () => {
@@ -221,6 +232,8 @@ test("Prusa Connect remains available when local models cannot be loaded", async
     "dataset",
     expect.objectContaining({ state: "models-unavailable" }),
   );
-  await choose(view, "Printer type", /Prusa Connect/);
+  await choose(view, "Printer type", /^Prusa\b/);
+  expect(view.screen.getByRole("button", { name: "PrusaLink" })).toHaveProperty("disabled", true);
+  await click(view, "Prusa Connect");
   expect(await view.screen.findByRole("heading", { name: "Prusa · Prusa Connect" })).toBeInstanceOf(HTMLElement);
 });

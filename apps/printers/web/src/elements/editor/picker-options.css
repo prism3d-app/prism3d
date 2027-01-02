@@ -26,3 +26,20 @@ printers-editor .printers-editor-option[aria-selected="true"] {
 printers-editor .printers-editor-option.pe-cursor {
   outline: 2px solid var(--accent);
 }
+
+printers-editor .printers-editor-panel.printers-editor-prusa-choice {
+  gap: var(--space-16);
+}
+
+printers-editor .printers-editor-row.printers-editor-connection {
+  justify-content: space-between;
+  background: var(--sunken);
+  border: none;
+  padding: var(--space-12) var(--space-16);
+  cursor: pointer;
+}
+
+printers-editor .printers-editor-connection:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
