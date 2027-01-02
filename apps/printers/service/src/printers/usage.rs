@@ -7,10 +7,11 @@ mod store;
 use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use self::evidence::{Outcome, State};
-use super::status::PrinterStatus;
+use super::status::{NozzlePath, NozzlePlan, PrinterStatus};
 use crate::database::{Pool, Transaction};
 pub use store::UsageFeed;
 
@@ -28,6 +29,23 @@ pub(super) struct Subject {
 pub(super) struct Sample<'a> {
     pub update: &'a PrinterStatus,
     pub occupancy: &'a OccupancyStamps,
+}
+
+pub(super) struct ClosedUsage<'a> {
+    pub(super) plan: Option<&'a NozzlePlan>,
+    pub(super) nozzle_lengths: Vec<NozzleLengths>,
+}
+
+pub(super) struct NozzleLengths {
+    pub(super) path: NozzlePath,
+    pub(super) complete: bool,
+    pub(super) feeds: Vec<FactLength>,
+}
+
+#[derive(Deserialize, Serialize)]
+pub(super) struct FactLength {
+    pub(super) fact: Uuid,
+    pub(super) millimeters: i64,
 }
 
 /// Keeps observed evidence through a failed write while this session lives.
@@ -71,13 +89,18 @@ impl Usage {
         subject: Subject,
         update: Option<&PrinterStatus>,
         finished: bool,
-    ) -> sqlx::Result<()> {
+    ) -> sqlx::Result<ClosedUsage<'_>> {
         let outcome = if finished {
             Outcome::Finished
         } else {
             Outcome::EndedWithoutSuccess
         };
-        self.record(tx, subject, update, Some(outcome)).await
+        self.record(tx, subject, update, Some(outcome)).await?;
+        let state = self.pending.as_ref().map(|(_, state)| state);
+        Ok(ClosedUsage {
+            plan: state.and_then(|state| state.nozzle_plan.as_ref()),
+            nozzle_lengths: state.map_or_else(Vec::new, State::nozzle_lengths),
+        })
     }
 
     async fn record(

@@ -6,7 +6,7 @@ import { input, missing, mountParts, partsUrl, user } from "./fixture";
 const id = "custom-part";
 const title = "Add a custom part";
 const kinds: readonly [PartKind, string, string][] = [
-  ["nozzle", "Nozzle", "Print hours, filament and abrasive hours"],
+  ["nozzle", "Nozzle", "Print hours, filament weight and estimated abrasive length"],
   ["hotend", "Hotend", "Print hours"],
   ["plate", "Plate", "Prints on each side"],
   ["toolhead", "Toolhead", "Print hours"],

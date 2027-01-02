@@ -7,8 +7,9 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::{OccupancyStamps, Subject};
-use crate::printers::status::{Feed, Position, PrinterStatus, SlotTag};
+use crate::printers::status::{Feed, NozzlePlan, Position, PrinterStatus, SlotTag};
 
+mod wear;
 mod wire;
 
 #[derive(Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
@@ -25,6 +26,8 @@ pub(super) struct State {
     pub outcome: Outcome,
     pub progress: Option<f64>,
     slots: Vec<SlotUsage>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) nozzle_plan: Option<NozzlePlan>,
 }
 
 impl State {
@@ -38,6 +41,11 @@ impl State {
         let Some(readings) = &update.readings else {
             return;
         };
+        if self.outcome == Outcome::InProgress
+            && let Some(plan) = &readings.nozzle_plan
+        {
+            NozzlePlan::retain(&mut self.nozzle_plan, plan);
+        }
         if let Some(positions) = &readings.positions {
             self.observe_slots(positions, opening);
         }

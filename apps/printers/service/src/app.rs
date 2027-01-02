@@ -128,6 +128,14 @@ impl Runtime {
         printers::run_with_storage(&self.0.pool, &self.0.sessions, self.0.clips.as_deref()).await;
     }
 
+    /// Reconcile the fitted nozzle's verified job evidence with the installed Filament owner.
+    pub async fn run_part_wear(&self) {
+        if let Some(port) = &self.0.filament_wear {
+            printers::reconcile_abrasive_wear(&self.0.pool, port.reader.as_ref(), &port.grant)
+                .await;
+        }
+    }
+
     pub fn sessions(&self) -> &Sessions {
         &self.0.sessions
     }

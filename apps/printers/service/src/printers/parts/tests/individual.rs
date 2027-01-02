@@ -11,6 +11,7 @@ use crate::database::query_pool;
 mod catalog;
 mod intake;
 mod replacement;
+mod wear;
 
 const LIST: &str = "/parts";
 

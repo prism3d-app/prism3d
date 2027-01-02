@@ -203,15 +203,19 @@ async fn mqtt_reconnect_refuses_the_wrong_certificate_then_accepts_normal_renewa
     let address = listener.local_addr().unwrap().to_string();
     let target = target(&address);
     let mut live = Live::new(trust());
+    let model = crate::printers::models::find("bambu-h2d").unwrap();
     timeout(WAIT, async {
-        let (status, peer) = tokio::join!(live.status(target), mqtt_peer(&listener));
+        let (status, peer) = tokio::join!(live.status(target, model), mqtt_peer(&listener));
         assert!(status.is_ok());
         drop(peer);
         while live.link.as_ref().is_some_and(super::Link::is_alive) {
             tokio::task::yield_now().await;
         }
 
-        let (status, ()) = tokio::join!(live.status(target), rejected(&listener, acceptor(OTHER)));
+        let (status, ()) = tokio::join!(
+            live.status(target, model),
+            rejected(&listener, acceptor(OTHER))
+        );
         assert!(matches!(status, Err(StatusError::BambuCertificate)));
         let (control, ()) = tokio::join!(
             live.refresh_before_control(target),
@@ -219,7 +223,7 @@ async fn mqtt_reconnect_refuses_the_wrong_certificate_then_accepts_normal_renewa
         );
         assert_eq!(control, Err(ControlError::BambuCertificate));
 
-        let (status, _peer) = tokio::join!(live.status(target), mqtt_peer(&listener));
+        let (status, _peer) = tokio::join!(live.status(target, model), mqtt_peer(&listener));
         assert!(status.is_ok());
     })
     .await

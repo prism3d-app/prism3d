@@ -297,6 +297,8 @@ async fn machines_migrate_twice_without_host_or_production_schema() {
             "individual parts",
             "supplies",
             "part catalog history",
+            "job print duration",
+            "part print wear",
         ]
     );
     let tables: Vec<String> = match &db.pool {
@@ -321,6 +323,7 @@ async fn machines_migrate_twice_without_host_or_production_schema() {
         "printer_supply_orders",
         "printer_supply_order_lines",
         "printer_individual_parts",
+        "printer_part_print_wear",
         "printer_individual_part_moves",
         "power_alert_policy",
         "power_alert_outbox",
