@@ -100,7 +100,11 @@ function renderFacts(view: Facts) {
               view.toggle();
             }
           }}>
-          <header><h3>Notices</h3><button type="button" aria-label="Close Notices" @click=${view.toggle}>×</button></header>
+          <header class="printers-card-notices-head">
+            <h3>Notices</h3>
+            <button type="button" class="icon-button printers-card-notices-close"
+              aria-label="Close notices" @click=${view.toggle}>×</button>
+          </header>
           ${view.notices.map(message)}
         </div>`
             : nothing
