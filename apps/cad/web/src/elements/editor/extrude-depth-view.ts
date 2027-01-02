@@ -32,24 +32,25 @@ function guidesOf(draft: Depth, sight: Sight) {
   return { depth, opposite, first, second, front, back };
 }
 
+function outlines({ first, second }: ReturnType<typeof guidesOf>) {
+  return svg`<svg class="cad-editor-extrude-guide" aria-hidden="true">
+    <polygon class="cad-editor-extrude-outline" points=${first.base} />
+    ${outline(first)} ${second ? outline(second) : nothing}
+  </svg>`;
+}
+
 export function depthPreview(view: ViewportView | undefined, draft: Depth, handles: DepthHandles, submit: () => void) {
   if (draft.end) return nothing;
   const canvas = view?.querySelector("canvas");
   const sight = view?.sight;
   if (!canvas || !sight) return nothing;
   const { clientWidth: width, clientHeight: height } = canvas;
-  const { depth, opposite, first, second, front, back } = guidesOf(draft, sight);
+  const guides = guidesOf(draft, sight);
+  const { depth, opposite, front, back } = guides;
   const title = draft.target ? "Drag to set depth; release to cut" : undefined;
   return html`
-    ${
-      draft.target
-        ? nothing
-        : svg`<svg class="cad-editor-extrude-guide" aria-hidden="true">
-      <polygon class="cad-editor-extrude-outline" points=${first.base} />
-      ${outline(first)} ${second ? outline(second) : nothing}
-    </svg>`
-    }
-    ${handles.first.render(front, depth, width, height, !!draft.committing, submit, title, second ? "Side 1" : undefined)}
+    ${draft.target ? nothing : outlines(guides)}
+    ${handles.first.render(front, depth, width, height, !!draft.committing, submit, title, back ? "Side 1" : undefined)}
     ${back ? handles.second.render(back, opposite, width, height, !!draft.committing, submit, title, "Side 2") : nothing}
   `;
 }
