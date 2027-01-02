@@ -141,6 +141,7 @@ export const extrusionSteps = [
 ] as const;
 
 export const throughCutVersion = endExtrusionStep.version;
+export const twoSidedVersion = twoSidedExtrusionStep.version;
 
 function readFixed(profile: ExtrudeInput["profile"], { distance, oppositeDistance }: Step["input"]) {
   if (typeof distance !== "string") return undefined;
@@ -174,9 +175,7 @@ export function readCutInput(given: unknown, version = twoSidedExtrusionStep.ver
 export function extrusionInputOf(step: Step): ExtrudeInput | CutInput | undefined {
   if (step.type !== extrudeStep.type) return undefined;
   const type = extrusionType(step.version);
-  const input = type && readExtrusion(step.input, type);
-  // The one-sided editor cannot reopen a two-sided step without losing its opposite distance.
-  return input && !("oppositeDistance" in input) ? input : undefined;
+  return type && readExtrusion(step.input, type);
 }
 
 function onlyNewBody(input: ExtrudeInput | CutInput | undefined) {
@@ -184,7 +183,8 @@ function onlyNewBody(input: ExtrudeInput | CutInput | undefined) {
 }
 
 export function extrudeInputOf(step: Step): ExtrudeInput | undefined {
-  return onlyNewBody(extrusionInputOf(step));
+  const input = onlyNewBody(extrusionInputOf(step));
+  return input?.oppositeDistance === undefined ? input : undefined;
 }
 
 /** Independent of history and the committed scene, but stable for this design state. */

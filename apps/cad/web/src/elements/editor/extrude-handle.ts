@@ -12,11 +12,17 @@ interface Drag {
   readonly handle: Handle;
 }
 
+const submitOnEnter = (submit: () => void) => (event: KeyboardEvent) => {
+  if (event.key !== "Enter" || event.repeat) return;
+  event.preventDefault();
+  submit();
+};
+
 export class ExtrudeHandle {
   #drag: Drag | undefined;
 
   constructor(
-    private readonly begin: () => void,
+    private readonly begin: () => boolean,
     private readonly move: (depth: number) => void,
     private readonly commit: (depth: number) => void,
     private readonly restore: () => void,
@@ -29,7 +35,7 @@ export class ExtrudeHandle {
   #start(event: PointerEvent, handle: Handle, depth: number) {
     const target = event.currentTarget;
     if (event.button !== 0 || this.#drag || !(target instanceof HTMLButtonElement)) return;
-    this.begin();
+    if (!this.begin()) return;
     this.#drag = { id: event.pointerId, x: event.clientX, y: event.clientY, depth, handle };
     target.setPointerCapture(event.pointerId);
   }
@@ -69,6 +75,7 @@ export class ExtrudeHandle {
     pending: boolean,
     submit: () => void,
     title = "Drag to set depth; release to extrude",
+    side?: "Side 1" | "Side 2",
   ) {
     const { x, y, dx, dy } = handle;
     if (!this.#drag && (x < 0 || y < 0 || x > width || y > height)) return nothing;
@@ -76,22 +83,19 @@ export class ExtrudeHandle {
       left: `${Math.max(0, Math.min(width, x))}px`,
       top: `${Math.max(0, Math.min(height, y))}px`,
       transform: `rotate(${Math.atan2(dy, dx)}rad)`,
+      "--cad-extrude-unturn": `${-Math.atan2(dy, dx)}rad`,
     });
     return html`<button class="cad-editor-extrude-arrow" type="button" style=${style} ?disabled=${pending}
-      aria-label="Extrusion depth handle" title=${title}
+      aria-label=${side ? `${side} distance handle` : "Extrusion depth handle"} title=${title}
       @pointerdown=${(event: PointerEvent) => this.#start(event, handle, depth)}
       @pointermove=${this.#moving} @pointerup=${this.#release} @pointercancel=${this.#cancel}
-      @lostpointercapture=${this.#cancel}
-      @keydown=${(event: KeyboardEvent) => {
-        if (event.key !== "Enter" || event.repeat) return;
-        event.preventDefault();
-        submit();
-      }}>
+      @lostpointercapture=${this.#cancel} @keydown=${submitOnEnter(submit)}>
       <svg viewBox="0 0 54 20" aria-hidden="true">
         <circle cx="3" cy="10" r="3" fill="currentColor" />
         <path d="M3 10H48" stroke="currentColor" stroke-width="3" />
         <path d="M37 0L54 10 37 20Z" fill="currentColor" />
       </svg>
+      ${side ? html`<span class="cad-editor-extrude-handle-side" aria-hidden="true">${side}</span>` : nothing}
     </button>`;
   }
 }

@@ -5,7 +5,8 @@ import { find, referenceTo } from "../../engine/find";
 import { DrawStore } from "../../open/drawing";
 import type { Model, Picked } from "../../select/parts";
 import { pickAt } from "../../select/pick";
-import { type Depth, extentFocus } from "./extrude-draft";
+import type { Depth } from "./extrude-draft";
+import { extentFocus } from "./extrude-extent";
 import { selectionNames } from "./selected";
 import { sizeIn } from "./sketch-input";
 

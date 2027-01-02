@@ -81,7 +81,7 @@ test("two-sided input normalizes at v6, preserves both formulas and is opaque to
   if (read.status !== "ready") throw new Error(read.status);
   expect(read).toEqual({ status: "ready", design: { ...design, steps: [sketch, saved] }, unavailable: [] });
   expect(Object.keys(read.design.steps[1]?.input ?? {})).toEqual(["profile", "distance", "oppositeDistance"]);
-  expect(extrusionInputOf(saved)).toBeUndefined(); // The one-sided editor must not discard Side 2.
+  expect(extrusionInputOf(saved)).toEqual(input);
 
   const legacy = { ...saved, version: 5 };
   const priorType = STEP_TYPES.find(legacy);
