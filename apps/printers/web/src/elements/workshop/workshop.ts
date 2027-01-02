@@ -5,11 +5,16 @@ import { keyed } from "lit/directives/keyed.js";
 import { ref } from "lit/directives/ref.js";
 import { until } from "lit/directives/until.js";
 import { watchCameraSession } from "../../camera/playback";
+import type { FittedVisit } from "../../fleet-data/fitted-parts";
+import type { FleetReturn } from "../../fleet-data/fleet";
 import { publication } from "../../fleet-data/publication";
 import "./workshop.css";
 
 type Editor = { mode: "add" | "prusa-return" } | { mode: "edit" | "link"; id: string };
-type View = Editor | { mode: "history"; opener: HTMLButtonElement; content: ReturnType<typeof until> };
+type View =
+  | Editor
+  | { mode: "history"; opener: HTMLButtonElement; content: ReturnType<typeof until> }
+  | ({ mode: "fitted" } & FittedVisit);
 
 /** Route layout. Each publication owns its data and controls. */
 class PrintersWorkshop extends LitElement {
@@ -59,13 +64,23 @@ class PrintersWorkshop extends LitElement {
     this.requestUpdate();
   };
 
+  private openFitted = (event: CustomEvent<FittedVisit>) => {
+    this.view = { mode: "fitted", ...event.detail };
+    this.requestUpdate();
+  };
+
+  private closeFitted = () => {
+    if (this.view?.mode === "fitted") this.returnToFleet({ focus: { opener: this.view.opener } });
+  };
+
   private close = (event: CustomEvent<{ notice?: string } | undefined>) => this.returnToFleet(event.detail);
   private closeHistory = (event: Event) => {
     if (event instanceof KeyboardEvent && event.key !== "Escape") return;
-    if (this.view?.mode === "history") this.returnToFleet({ historyOpener: this.view.opener });
+    if (this.view?.mode === "history")
+      this.returnToFleet({ focus: { opener: this.view.opener, fallback: ".printers-fleet-history" } });
   };
 
-  private returnToFleet(detail: { notice?: string; historyOpener?: HTMLButtonElement } | undefined) {
+  private returnToFleet(detail: FleetReturn | undefined) {
     this.prusaReturn = false;
     this.view = undefined;
     this.requestUpdate();
@@ -83,7 +98,8 @@ class PrintersWorkshop extends LitElement {
     return keyed(
       session,
       html`<div class="printers-workshop-view" @printer-editor-open=${this.open} @printer-editor-close=${this.close}
-        @printers-history-open=${this.openHistory} @printers-history-close=${this.closeHistory}>
+        @printers-history-open=${this.openHistory} @printers-history-close=${this.closeHistory}
+        @printers-fitted-open=${this.openFitted} @printers-fitted-close=${this.closeFitted}>
         ${cache(view ? nothing : html`${publication(this, "printers-fleet")}`)}
         ${view ? this.destination(view) : nothing}
       </div>`,
@@ -92,6 +108,8 @@ class PrintersWorkshop extends LitElement {
 
   private destination(view: View) {
     if (view.mode === "history") return view.content;
+    if (view.mode === "fitted")
+      return publication(this, "printers-parts", { properties: { fittedPrinter: view.printer } });
     return publication(this, "printers-editor", {
       attributes: { mode: view.mode, "printer-id": "id" in view ? view.id : undefined },
     });

@@ -1,0 +1,12 @@
+printers-parts .printers-parts-fitted {
+  justify-self: center;
+  width: min(100%, 39rem);
+  box-sizing: border-box;
+}
+
+printers-parts .printers-parts-fitted-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "label arrow";
+  min-height: 2.75rem;
+  box-sizing: border-box;
+}

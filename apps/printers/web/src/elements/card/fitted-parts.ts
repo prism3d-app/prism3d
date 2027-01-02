@@ -1,7 +1,13 @@
 import { ResourceController, runtimeFor } from "@prism3d/shared/runtime";
 import { html, type LitElement, nothing } from "lit";
-import { type FittedByPrinter, type FittedPart, fittedPartsResource } from "../../fleet-data/fitted-parts";
+import {
+  type FittedByPrinter,
+  type FittedPart,
+  type FittedVisit,
+  fittedPartsResource,
+} from "../../fleet-data/fitted-parts";
 import { type ReadAnswer, readyData } from "../../fleet-data/parts";
+import type { Printer } from "../../fleet-data/printers";
 import "./fitted-parts.css";
 
 export class FittedParts {
@@ -18,20 +24,27 @@ export class FittedParts {
     this.parts.use(runtimeFor(this.host.ownerDocument), watching ? fittedPartsResource : undefined);
   }
 
-  render(id: string | undefined, expanded: boolean) {
-    if (!id) return nothing;
+  render(printer: Printer | undefined, expanded: boolean) {
+    if (!printer) return nothing;
     const data = readyData(this.parts.value);
     if (!data) return nothing;
-    const fitted = data.get(id) ?? [];
+    const fitted = data.get(printer.id) ?? [];
     const extrusion = fittedExtrusion(fitted);
     const plates = fitted.filter(({ kind }) => kind === "plate");
     if (!expanded && !extrusion.parts.length && !plates.length) return nothing;
     return html`<section class="printers-card-fitted" aria-label="Fitted">
-      <p class="printers-card-fitted-heading">Fitted</p>
+      <button type="button" class="printers-card-fitted-heading link" aria-label=${`Fitted parts for ${printer.name}`}
+        @click=${(event: Event) => this.open(printer, event)}>Fitted</button>
       <dl class="printers-card-fitted-parts">
         ${fittedNames(extrusion.label, extrusion.parts)}${fittedNames("Plate", plates)}
       </dl>
     </section>`;
+  }
+
+  private open({ id, name, model }: Printer, { currentTarget }: Event) {
+    if (!(currentTarget instanceof HTMLButtonElement)) return;
+    const detail: FittedVisit = { printer: { id, name, model: model.id }, opener: currentTarget };
+    this.host.dispatchEvent(new CustomEvent("printers-fitted-open", { detail, bubbles: true, composed: true }));
   }
 }
 

@@ -1,8 +1,10 @@
 import { runtimeFor, type Session } from "@prism3d/shared/runtime";
-import { html, LitElement, type TemplateResult } from "lit";
+import { html, LitElement, type PropertyValues, type TemplateResult } from "lit";
+import type { FittedPrinter } from "../../fleet-data/fitted-parts";
 import { readyData } from "../../fleet-data/parts";
 import type { Inventory, ItemId } from "../../fleet-data/parts-wire";
 import { type Change, changeInventory, PartsResources } from "./api";
+import { FittedEditor } from "./fitted-editor";
 import { IndividualParts } from "./individual";
 import { inventoryToolbar, type Section } from "./inventory-toolbar";
 import { InvoiceWorkflow } from "./invoice-workflow";
@@ -13,16 +15,20 @@ import "./parts.css";
 import "./wear.css";
 import "./invoice.css";
 import "./catalog.css";
+import "./fitted.css";
 
 type View =
   | { readonly kind: "list" }
   | { readonly kind: "detail"; readonly id: ItemId; readonly receipt?: string }
   | SupplyFormView;
 class Parts extends LitElement {
+  static override properties = { fittedPrinter: { attribute: false } };
+  declare fittedPrinter: FittedPrinter | undefined;
   private focusOn = (selector: string) => {
     this.focusNext = selector;
   };
   private readonly resources = new PartsResources(this);
+  private readonly fitted = new FittedEditor(this, this.focusOn);
   private readonly individual = new IndividualParts(this, this.focusOn, (part) => {
     if (part.details.catalog_entry) this.catalog.unlink(part);
     else this.catalog.link(part);
@@ -48,24 +54,22 @@ class Parts extends LitElement {
     return this;
   }
 
-  override connectedCallback() {
-    super.connectedCallback();
-    this.resources.connect(runtimeFor(this.ownerDocument));
-  }
-
   override disconnectedCallback() {
     this.resetVisit();
     super.disconnectedCallback();
   }
 
-  protected override willUpdate() {
+  protected override willUpdate(changes: PropertyValues<this>) {
     const runtime = runtimeFor(this.ownerDocument);
     if (this.session !== runtime.session) {
       this.session = runtime.session;
       this.resetVisit();
     }
-    this.resources.show(runtime, this.itemId);
-    this.individual.observe(runtime, this.section);
+    if (!this.hasUpdated || changes.has("fittedPrinter")) this.resources.connect(runtime, !this.fittedPrinter);
+    this.fitted.observe(runtime, this.fittedPrinter);
+    this.resources.show(runtime, this.fittedPrinter ? undefined : this.itemId);
+    this.individual.observe(runtime, this.fittedPrinter ? undefined : this.section);
+    if (this.fittedPrinter) return;
     if (this.pendingInvoice && readyData(this.resources.inventory.value)) {
       this.pendingInvoice = false;
       this.invoices.openInvoice();
@@ -85,6 +89,7 @@ class Parts extends LitElement {
   private resetVisit() {
     this.invoices.reset();
     this.individual.reset();
+    this.fitted.reset();
     this.catalog.reset();
     this.section = "parts";
     this.pendingInvoice = false;
@@ -196,6 +201,7 @@ class Parts extends LitElement {
   }
 
   protected override render() {
+    if (this.fittedPrinter) return this.fitted.render(this.session);
     const read = this.resources.inventory.value;
     const inventory = readyData(read);
     const reorder = inventory?.items.filter(needsReorder);

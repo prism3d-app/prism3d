@@ -89,7 +89,7 @@ test("a return to a loading fleet focuses its heading until the advertised entry
   const refresh = Promise.withResolvers<{ body: (typeof a)[] }>();
   const { node, page } = await mount({ [fleetRoute]: () => refresh.promise });
   const heading = await page.findByRole("heading", { name: "Printers" });
-  const detail = { historyOpener: document.createElement("button") };
+  const detail = { focus: { opener: document.createElement("button"), fallback: ".printers-fleet-history" } };
   node.dispatchEvent(new CustomEvent("printers-fleet-return", { detail }));
   await waitFor(() => expect(document.activeElement === heading).toBe(true));
   refresh.resolve({ body: [recorded] });

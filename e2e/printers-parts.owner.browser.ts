@@ -142,6 +142,55 @@ test("a reviewed replacement moves both parts and updates the open printer card"
   await expect(fitted.getByText(old, { exact: true })).toHaveCount(0);
 });
 
+test("a plate can be changed from the fitted screen without operating the printer", async ({ page }) => {
+  const name = "Plate fixture";
+  const created = await page.request.post("/api/printers", {
+    data: { name, address: "127.0.0.1:9090", token: "idle-token", model: "snapmaker-u1" },
+  });
+  expect(created.status()).toBe(201);
+  const saved = (await created.json()) as { id: string };
+  const parts = "/api/printers/parts";
+  const add = async (name: string, shelf: string) => {
+    const response = await page.request.post(parts, {
+      data: { details: { name, kind: "plate" }, place: { kind: "shelf", name: shelf } },
+    });
+    expect(response.status()).toBe(201);
+    return ((await response.json()) as { ids: string[] }).ids[0];
+  };
+  const textured = await add("Textured PEI", "Rack 2");
+  const smooth = await add("Smooth PEI", "Rack 1");
+  const position = { kind: "printer", printer_id: saved.id, position: "Build surface" };
+  const fitted = await page.request.post(`${parts}/${textured}/moves`, {
+    data: { revision: 1, destination: position },
+  });
+  expect(fitted.status()).toBe(204);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  const card = page.getByRole("article", { name });
+  const opener = card.getByRole("button", { name: `Fitted parts for ${name}` });
+  const writes: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST") writes.push(new URL(request.url()).pathname);
+  });
+  await opener.press("Enter");
+  await expect(page.getByRole("heading", { name: `Fitted · ${name}` })).toBeFocused();
+  await page.getByRole("button", { name: /^Plate · Textured PEI/ }).press("Enter");
+  await expect(page.getByRole("heading", { name: "Change the plate" })).toBeFocused();
+  await page.getByRole("button", { name: /^Smooth PEI/ }).press("Enter");
+  const receipt = page.getByRole("region", { name: "Plate changed" });
+  await expect(receipt.getByText(`Smooth PEI is on ${name}. Textured PEI went back to Rack 2.`)).toBeVisible();
+  expect(writes).toEqual([`${parts}/${smooth}/moves`]);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await receipt.getByRole("button", { name: `View ${name}` }).press("Enter");
+  await expect(card.getByText("Smooth PEI", { exact: true })).toBeVisible();
+  await expect(opener).toBeFocused();
+  const returned = await page.request.get(`${parts}/${textured}`);
+  await expect(returned).toBeOK();
+  expect((await returned.json()).part.place).toEqual({ kind: "shelf", name: "Rack 2" });
+});
+
 test("the offline catalog adds individual parts and links a custom part without moving it", async ({ page }) => {
   const custom = "Nozzle kept in my bench";
   const seed = await page.request.post("/api/printers/parts", {

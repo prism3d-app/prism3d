@@ -1,6 +1,7 @@
 import { afterEach, expect } from "bun:test";
 import { installRuntime, type Session } from "@prism3d/shared/runtime";
 import { fireEvent, waitFor, within } from "@testing-library/dom";
+import type { FittedPrinter } from "../../../fleet-data/fitted-parts";
 import type { Inventory, Item, ItemDetail, Movement } from "../../../fleet-data/parts-wire";
 import type { PartWear } from "../individual-api";
 import { element } from "../parts";
@@ -67,7 +68,7 @@ export function mount(fetch: Fetch, session = user) {
   return app;
 }
 
-export function mountParts(fetch: Fetch, session = user) {
+export function mountParts(fetch: Fetch, session = user, fittedPrinter?: FittedPrinter) {
   const frame = document.createElement("iframe");
   const settings = Reflect.get(window, "happyDOM").settings;
   const existing = settings.enableIframePageLoading;
@@ -91,6 +92,7 @@ export function mountParts(fetch: Fetch, session = user) {
   browser.customElements.define("printers-parts", element);
   const node = doc.createElement("printers-parts");
   if (!(node instanceof element)) throw new Error("Parts & supplies is not registered");
+  node.fittedPrinter = fittedPrinter;
   cleanup.push(() => {
     node.remove();
     runtime.setSession(null);
