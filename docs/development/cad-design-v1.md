@@ -210,6 +210,11 @@ the chosen step and its body names. Later steps and their references stay in the
 Undo restores the original step, source attachments, and body names. A fixed imported
 first step can be removed, including when its attachment is missing.
 
+The Move dialog checks the selected destination with the same step-order and dependency
+rules as `step.move`. Unsafe destinations cannot be applied from the editor; it never
+sends `allowBroken` for a move. Successful moves keep step IDs, inputs, and body names,
+and enter history as one undoable command.
+
 Viewing after a step asks the worker for a standalone drawing at that layer of the current
 published build. Disabled steps use the previous enabled layer. The builder retains published
 prefixes until the next successful publication so a failed rebuild cannot replace the shapes

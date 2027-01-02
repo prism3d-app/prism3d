@@ -8,6 +8,7 @@ interface Events {
   readonly rename: () => void;
   readonly changeEnabled: () => void;
   readonly remove: () => void;
+  readonly move?: (() => void) | undefined;
   readonly viewAfter?: (() => void) | undefined;
 }
 
@@ -20,7 +21,7 @@ export function stepMenuTrigger(step: Step, expanded: boolean, disabled: boolean
   </button>`;
 }
 
-export function stepMenu(step: Step, { toggle, key, rename, changeEnabled, remove, viewAfter }: Events) {
+export function stepMenu(step: Step, { toggle, key, rename, changeEnabled, remove, move, viewAfter }: Events) {
   return html`<div class="cad-editor-step-menu" .popover=${"auto"} role="menu"
     aria-label="Step actions" @toggle=${toggle} @keydown=${key}>
     <button type="button" class="cad-editor-menu-item" role="menuitem" @click=${rename}>Rename…</button>
@@ -38,6 +39,7 @@ export function stepMenu(step: Step, { toggle, key, rename, changeEnabled, remov
     </button>`
         : nothing
     }
+    ${move ? html`<button type="button" class="cad-editor-menu-item" role="menuitem" @click=${move}>Move…</button>` : nothing}
     <button type="button" class="cad-editor-menu-item" role="menuitem" @click=${remove}>Delete…</button>
   </div>`;
 }

@@ -265,6 +265,7 @@ test("the fixed imported original can be renamed but cannot be turned off", asyn
   const actions = within(await menu("Original STEP"));
   expect(actions.getByRole("menuitem", { name: "Rename…" })).toBeTruthy();
   expect(actions.queryByRole("menuitem", { name: "Turn off…" })).toBeNull();
+  expect(actions.queryByRole("menuitem", { name: "Move…" })).toBeNull();
   fireEvent.keyDown(actions.getByRole("menuitem", { name: "Rename…" }), { key: "Escape" });
   await editor.updateComplete;
   submitStepDialog(await remove("Original STEP"), "Delete step");
@@ -317,6 +318,87 @@ test("Undo delete cannot undo an intervening edit that is already being sent", a
   await edited;
   await waitFor(() => expect(view.queryByRole("button", { name: "Undo delete" })).toBeNull());
   expect(open.shown.state.design.steps).toEqual([{ ...sketch, name: "Changed after delete" }]);
+});
+
+const guide = { ...sketch, id: "s_guide", name: "Guide sketch" };
+const withGuide = { ...EMPTY_DESIGN, steps: [sketch, solid, guide] };
+
+async function moving(app: Awaited<ReturnType<typeof mount>>, name: string) {
+  fireEvent.click(within(await app.menu(name)).getByRole("menuitem", { name: "Move…" }));
+  const dialog = within(await app.view.findByRole("dialog", { name: `Move ${name}` }));
+  return { dialog, position: dialog.getByRole("combobox", { name: "New position" }) };
+}
+
+test("the Move dialog blocks a position before a source and commits one safe reorder", async () => {
+  const app = await mount(withGuide);
+  const { open, view, actions } = app;
+  const before = open.shown.state;
+  const { dialog, position } = await moving(app, solid.name);
+  expect(document.activeElement === position).toBe(true);
+  expect(dialog.queryByRole("option", { name: "After Sketch 1 (step 01)" })).toBeNull();
+
+  fireEvent.change(position, { target: { value: sketch.id } });
+  await app.editor.updateComplete;
+  expect(dialog.getByRole("list", { name: "Affected steps" })).toBeTruthy();
+  expect(dialog.getByText("02 Extrude 1")).toBeTruthy();
+  expect(dialog.getByRole("button", { name: "Move to beginning" }).hasAttribute("disabled")).toBe(true);
+  const run = spyOn(open, "run");
+  submitStepDialog(dialog, "Move to beginning");
+  expect(run).not.toHaveBeenCalled();
+
+  fireEvent.change(position, { target: { value: "end" } });
+  await app.editor.updateComplete;
+  expect(dialog.getByText("No steps would break.")).toBeTruthy();
+  submitStepDialog(dialog, "Move after Guide sketch");
+  await waitFor(() => expect(open.shown.state.design.steps).toEqual([sketch, guide, solid]));
+  await waitFor(() => expect(document.activeElement === actions(solid.name)).toBe(true));
+  expect(open.shown.state.number).toBe(before.number + 1);
+  expect(run).toHaveBeenCalledWith({ type: "step.move", step: solid.id });
+  const notice = within(await view.findByRole("status", { name: "Step moved" }));
+  expect(notice.getByText("Step 03 · below Guide sketch")).toBeTruthy();
+  expect(await notice.findByText("Later steps rebuilt.")).toBeTruthy();
+  fireEvent.click(view.getByRole("button", { name: "Undo" }));
+  await waitFor(() => expect(open.shown.state.design.steps).toEqual(withGuide.steps));
+  expect(view.queryByRole("status", { name: "Step moved" })).toBeNull();
+});
+
+test("the Move dialog cannot apply a position chosen for a stale revision", async () => {
+  const app = await mount(withGuide);
+  const { dialog, position } = await moving(app, solid.name);
+  fireEvent.change(position, { target: { value: "end" } });
+  await app.editor.updateComplete;
+  await app.open.run({ type: "step.change", step: guide.id, name: "Renamed guide" });
+  const run = spyOn(app.open, "run");
+  submitStepDialog(dialog, "Move after Guide sketch");
+  expect(await dialog.findByRole("alert")).toBeTruthy();
+  expect(run).not.toHaveBeenCalled();
+  expect(app.open.shown.state.design.steps.map(({ id }) => id)).toEqual([sketch.id, solid.id, guide.id]);
+});
+
+test("a move can go to the first position only when there is no fixed original", async () => {
+  const source = stepDesign(await fixture("assembly").bytes(), "Original STEP", {
+    names: [],
+    units: ["mm"],
+    sizeMm: [0, 0, 0],
+  });
+  const file = await writePackage({
+    design: { ...source.design, steps: [...source.design.steps, sketch, guide] },
+    files: source.files,
+  });
+  if (!file) throw new Error("Expected a source-only CAD package");
+  const app = await mount(file);
+  const { dialog, position } = await moving(app, guide.name);
+  expect(dialog.queryByRole("option", { name: "At the beginning" })).toBeNull();
+  fireEvent.change(position, { target: { value: sketch.id } });
+  await app.editor.updateComplete;
+  submitStepDialog(dialog, "Move after Original STEP");
+  await waitFor(() =>
+    expect(app.open.shown.state.design.steps.map(({ name }) => name)).toEqual([
+      "Original STEP",
+      guide.name,
+      sketch.name,
+    ]),
+  );
 });
 
 test("turning a disabled step back on still refuses a missing dependency", async () => {

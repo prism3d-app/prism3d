@@ -38,6 +38,12 @@ Open **Step actions** beside the step and choose **Delete…**. Check the list o
 
 Choose **Undo delete** or the ordinary **Undo** button to put the step back. If you only want to skip the step while keeping its settings, choose **Turn off…** instead.
 
+## Move a step
+
+Open **Step actions** beside the step, choose **Move…**, and choose a **New position**. CAD shows which steps would break at that position. You can only confirm a move that doesn't break steps. The imported original, if there is one, stays first.
+
+Choose **Cancel** to leave the order unchanged, or **Undo** to reverse a completed move.
+
 ## See the model after an earlier step
 
 Open **Step actions** beside an earlier step and choose **View after this step**. CAD shows the model at that point. Later steps stay in the list, marked **Later**. This is a view, not an edit: it doesn't change the saved model or the Undo history.
