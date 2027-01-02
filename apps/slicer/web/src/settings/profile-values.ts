@@ -13,7 +13,8 @@ function forFlow(entry: unknown, flow: string | null) {
   return entries.find((item) => isRecord(item) && item["tool"] === 1 && item["variant"] === flow);
 }
 
-function explicit(value: unknown) {
+function explicit(value: unknown, unit: unknown, binding: Binding) {
+  if (unit !== binding.unit) return;
   if (typeof value === "string") return value.charAt(0).toUpperCase() + value.slice(1).replaceAll("-", " ");
   return typeof value === "number" || typeof value === "boolean" ? value : undefined;
 }
@@ -24,7 +25,7 @@ function scalar(binding: Binding, entry: unknown): Setting | undefined {
   if (mode === "automatic") return binding.automatic;
   if (binding.relativeTo)
     return mode === "relative" && basis === binding.relativeTo && typeof value === "number" ? value : undefined;
-  if (mode === "explicit" && unit === binding.unit) return explicit(value);
+  if (mode === "explicit") return explicit(value, unit, binding);
   return undefined;
 }
 

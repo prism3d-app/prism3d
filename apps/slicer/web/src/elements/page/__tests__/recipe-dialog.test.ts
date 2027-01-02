@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { Blob as NativeBlob } from "node:buffer";
 import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
+import { EDITABLE_PATH } from "../../../import/editable-manifest";
 import { mesh, plate, plateProject } from "../../../open/__tests__/plate-project";
 import { a1, useGeneric } from "../../../profiles/__tests__/generic";
 import { SlicerPage } from "../page";
@@ -164,6 +165,32 @@ test("an incompatible engine review cannot change the material, edits or native 
   expect(model.editStamp).toBe(stamp);
   expect(model.plans.read("plate1")?.selection).toBeNull();
   expect(model.plans.draft("plate1")?.plate).toEqual({ walls: 5 });
+  expect(reads).toEqual([]);
+});
+
+test("an unknown saved snapshot preserves the edits but cannot bind to today's matching setup", async () => {
+  const parts = [0, 1, 2].map((item) => ({ item, object: 7, locked: false, source: 0 }));
+  const printSetup = { materialId: "pla", snapshot: "unrecognized release" };
+  const manifest = {
+    version: 1,
+    nextPlate: 2,
+    nextCopy: 1,
+    origins: [{ name: "Original.3mf" }],
+    plates: [{ id: "plate1", name: null, locked: false, plan: null, parts, draftProcess: { walls: 5 } }],
+    physicalTarget: a1,
+    printSetup,
+    draftProcess: { walls: 3 },
+  };
+  const file = await plateProject(mesh(7, ""), "", { [EDITABLE_PATH]: JSON.stringify(manifest) });
+  const { model, page, reads } = await open(file);
+  await screen.findByRole("button", { name: "Use preferred · Example" });
+  expect(page.querySelector("[data-process-field]")).toBeNull();
+  expect(page.querySelector("[data-no-profile]")).not.toBeNull();
+  expect(model.printSetup).toEqual(printSetup);
+  expect(model.plans.draft("plate1")).toEqual({ global: { walls: 3 }, plate: { walls: 5 } });
+  expect(model.plans.changeDraft("plate1", "global", "walls", 2)).toBe("invalid");
+  expect(model.plans.read("plate1")?.selection).toBeNull();
+  expect(model.command({ type: "rename-plate", plate: "plate1", name: "Still editable" })).toBe(true);
   expect(reads).toEqual([]);
 });
 

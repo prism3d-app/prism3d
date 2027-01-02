@@ -71,11 +71,16 @@ test("a part accepts only local fields and preserves sparse explicit values acro
   expect(document.hasChanges).toBe(false);
 });
 
-test("each copy keeps its own exceptions through a move, removal, and history replay", () => {
+function copiedParts() {
   const { document, plans } = setup();
   plans.changeDraft("plate1", part, "density", 10);
   const [copy, sibling] = document.copyParts("plate1", [{ part, placements: [IDENTITY, IDENTITY] }]) ?? [];
   if (!copy || !sibling) throw new Error("Missing copies");
+  return { document, plans, copy, sibling };
+}
+
+test("each copy keeps its own exceptions through a move", () => {
+  const { document, plans, copy, sibling } = copiedParts();
   expect(plans.draftPart("plate1", copy)).toEqual({ density: 10 });
   expect(plans.changeDraft("plate1", copy, "density", 20)).toBe("changed");
   expect(plans.draftLocal("plate1")).toEqual({ i0: { density: 10 } });
@@ -85,6 +90,12 @@ test("each copy keeps its own exceptions through a move, removal, and history re
   expect(plans.draftLocal("plate1")).toEqual({});
   expect(plans.draftPart("plate1", sibling)).toEqual({ density: 10 });
   expect(plans.hasDraft("plate1")).toBe(true);
+});
+
+test("removing a moved copy drops only its exception and undo restores it", () => {
+  const { document, plans, copy } = copiedParts();
+  plans.changeDraft("plate1", copy, "density", 20);
+  document.beginTransfer("plate1", [part, copy])(null)?.apply();
   expect(document.editParts({ type: "remove-part", from: "plate2", part: copy })).toBe(true);
   expect(document.read("plate2")?.draftParts).toEqual([{ ref: part, values: { density: 10 } }]);
   expect(document.command({ type: "undo" })).toBe(true);

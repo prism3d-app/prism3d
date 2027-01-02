@@ -39,6 +39,13 @@ test("draft scopes preserve explicit zero and equal values, with one undo step p
   expect(plans.changeDraft("plate2", "plate", "walls", null)).toBe("invalid");
   expect(plans.changeDraft("plate1", "global", "walls", 0)).toBe("invalid");
   expect(document.command({ type: "redo" })).toBe(true);
+  expect(plans.draft("plate1")).toEqual({ global: { walls: 3 }, plate: { walls: 0 } });
+});
+
+test("removing the final sparse edit returns to the original setup without empty maps", () => {
+  const { document, plans } = setup();
+  plans.changeDraft("plate1", "global", "walls", 3);
+  plans.changeDraft("plate1", "plate", "walls", 0);
   expect(plans.changeDraft("plate2", "global", "walls", null)).toBe("changed");
   expect(plans.hasDraft("plate2")).toBe(false);
   expect(plans.hasDraft("plate1")).toBe(true);
